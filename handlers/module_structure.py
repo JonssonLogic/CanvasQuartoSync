@@ -27,6 +27,7 @@ A fresh clone has no sync map (see the discussion in #8), so 2 and 3 are what
 keep the answer useful there.
 """
 
+import json
 import os
 import re
 from datetime import datetime, timezone
@@ -36,6 +37,7 @@ import frontmatter as fm
 from handlers.content_utils import load_sync_map, save_sync_map, parse_module_name, write_published
 from handlers.course_layout import load_layout
 from handlers.drift_detector import check_all_drift
+from handlers.fingerprint import file_fingerprint, source_fingerprint
 
 
 def _normalize_name(name: str) -> str:
@@ -71,6 +73,63 @@ def _iso_mtime(path):
         return datetime.fromtimestamp(mt, tz=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     except Exception:
         return ''
+
+
+def _canvas_meta(abs_path):
+    """The ``canvas:`` block of a .qmd/.md frontmatter or a quiz .json, or {}."""
+    try:
+        if abs_path.endswith('.json'):
+            with open(abs_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            meta = data.get('canvas', {}) if isinstance(data, dict) else {}
+        else:
+            meta = fm.load(abs_path).metadata.get('canvas', {})
+        return meta if isinstance(meta, dict) else {}
+    except Exception:
+        return {}
+
+
+def _current_fingerprint(abs_path, content_root):
+    """The fingerprint the sync would compute for this file right now.
+
+    It has to be computed the way the handler that published the file
+    computed it, or every comparison fails. Content files fingerprint their
+    source and its dependencies; uploaded files (PDF, pptx, images) their
+    bytes. A classic quiz also counts its ``description_file``, which only
+    the classic quiz handler adds (``quiz_handler.py``).
+    """
+    if not abs_path.endswith(('.qmd', '.md', '.json')):
+        return file_fingerprint(abs_path)
+    extra = ()
+    meta = _canvas_meta(abs_path)
+    desc = meta.get('description_file')
+    is_new_quiz = meta.get('type') == 'new_quiz' or meta.get('quiz_engine') == 'new'
+    if desc and not is_new_quiz:
+        extra = (os.path.join(os.path.dirname(abs_path), desc),)
+    return source_fingerprint(abs_path, content_root, extra_paths=extra)
+
+
+def _local_changed(content_root, rel_path, entry):
+    """Has the local source changed since it was last synced?
+
+    The same question the sync asks before it skips a file, answered the same
+    way: by content fingerprint, never by mtime. A pull, a checkout or a merge
+    stamps new mtimes on files whose content did not change, and the board
+    then claimed "Local newer" for files nobody had touched.
+
+    True or False when the map records a fingerprint; None when it does not
+    (entries written before fingerprints), and the caller falls back to
+    timestamps.
+    """
+    if not isinstance(entry, dict) or not entry.get('source_hash'):
+        return None
+    abs_p = os.path.join(content_root, rel_path.replace('/', os.sep))
+    if not os.path.isfile(abs_p):
+        return None
+    try:
+        return _current_fingerprint(abs_p, content_root) != entry['source_hash']
+    except OSError:
+        return None
 
 
 def _title_of(abs_path):
@@ -232,6 +291,7 @@ def fetch_module_structure(course, content_root: str,
             'module_item_id': None,
             'html_url': None,
             'local_mtime': _iso_mtime(abs_p),
+            'local_changed': _local_changed(content_root, rel, sync_map.get(rel)),
             'last_synced_at': path_to_last_synced.get(rel, ''),
             # Offline we cannot say it is missing from Canvas, only whether the
             # map remembers syncing it.
@@ -391,6 +451,8 @@ def fetch_module_structure(course, content_root: str,
             'html_url': getattr(item, 'html_url', None) or '',
             'updated_at': updated_at,
             'local_mtime': _iso_mtime(os.path.join(content_root, local_path.replace('/', os.sep))) if local_path else '',
+            # True changed, False unchanged, None no fingerprint to compare.
+            'local_changed': _local_changed(content_root, local_path, sync_map.get(local_path)) if local_path else None,
             'last_synced_at': path_to_last_synced.get(local_path, '') if local_path else '',
             # True drifted, False checked and clean, None not checked.
             'canvas_drift': (local_path in drifted_paths) if (with_drift and local_path) else None,

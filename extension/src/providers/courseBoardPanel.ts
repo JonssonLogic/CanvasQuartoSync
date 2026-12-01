@@ -41,6 +41,9 @@ interface ModuleItem {
   html_url?: string;
   updated_at?: string;
   local_mtime?: string;
+  // The sync's own test: content fingerprint vs the one recorded at the last
+  // sync. true changed, false unchanged, null/undefined no fingerprint yet.
+  local_changed?: boolean | null;
   last_synced_at?: string;
   // true drifted, false checked and clean, null/undefined not checked.
   canvas_drift?: boolean | null;
@@ -877,11 +880,21 @@ function syncStatus(item: ModuleItem): { cls: string; text: string; title: strin
           + 'content. Press Check Canvas to compare it properly.',
       };
     }
-    if (localTime > syncTime + 60000) {
+    // The local side has a content hash too: the fingerprint the sync itself
+    // compares before it skips a file. A pull, checkout or merge rewrites
+    // files and moves their mtime without changing a byte, so the timestamp
+    // is only a fallback for map entries written before fingerprints.
+    const localChanged = item.local_changed != null
+      ? item.local_changed
+      : localTime > syncTime + 60000;
+    if (localChanged) {
       return {
         cls: 'local-newer',
         text: 'Local newer',
-        title: 'The local file changed after the last sync. Sync to push it.',
+        title: item.local_changed === true
+          ? 'The local file differs from what was last synced. Sync to push it.'
+          : 'The local file was modified after the last sync (by timestamp; no '
+            + 'content fingerprint recorded yet). Sync to push it.',
       };
     }
     return {

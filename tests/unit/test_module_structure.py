@@ -532,3 +532,113 @@ def test_pull_published_copies_canvas_state_into_files(tmp_path):
     assert pull_published(structure, str(tmp_path)) == ["Mod/A.qmd"]
     assert "published: false" in a.read_text(encoding="utf-8")
     assert "published: false" in b.read_text(encoding="utf-8")
+
+
+# --- Local change, by fingerprint -------------------------------------------
+#
+# The board used to compare the file's mtime with last_synced_at. A pull,
+# checkout or merge rewrites files and moves their mtime without changing a
+# byte, so every file a colleague had synced showed "Local newer". The sync
+# itself compares content fingerprints, and now so does the board.
+
+def _bump_mtime(path):
+    import os
+    import time
+    later = time.time() + 3600
+    os.utime(path, (later, later))
+
+
+def _synced_row(tmp_path, rel, entry, item):
+    save_sync_map(str(tmp_path), {rel: entry})
+    module = rel.split("/")[0].split("_", 1)[1]
+    course = FakeCourse(modules=[FakeModule(module, items=[item])])
+    return fetch_module_structure(course, str(tmp_path))["modules"][0]["items"][0]
+
+
+def test_touched_but_unchanged_file_is_not_local_newer(tmp_path):
+    """A merge rewrites the file; the content, and so the fingerprint, stays."""
+    from handlers.fingerprint import source_fingerprint
+    p = _qmd(tmp_path, "01_Intro/01_Welcome.qmd", "Welcome")
+    entry = {"id": 4242, "source_hash": source_fingerprint(str(p), str(tmp_path)),
+             "last_synced_at": "2020-01-01T00:00:00Z"}
+    _bump_mtime(p)
+
+    row = _synced_row(tmp_path, "01_Intro/01_Welcome.qmd", entry,
+                      FakeItem("Welcome", content_id=4242))
+
+    assert row["local_changed"] is False
+
+
+def test_edited_file_is_local_newer(tmp_path):
+    from handlers.fingerprint import source_fingerprint
+    p = _qmd(tmp_path, "01_Intro/01_Welcome.qmd", "Welcome")
+    entry = {"id": 4242, "source_hash": source_fingerprint(str(p), str(tmp_path))}
+    p.write_text(p.read_text(encoding="utf-8") + "\nNew paragraph.\n", encoding="utf-8")
+
+    row = _synced_row(tmp_path, "01_Intro/01_Welcome.qmd", entry,
+                      FakeItem("Welcome", content_id=4242))
+
+    assert row["local_changed"] is True
+
+
+def test_crlf_checkout_is_not_a_change(tmp_path):
+    """A Windows checkout of a file synced from macOS has the same content."""
+    from handlers.fingerprint import source_fingerprint
+    p = _qmd(tmp_path, "01_Intro/01_Welcome.qmd", "Welcome")
+    lf = p.read_bytes().replace(b"\r\n", b"\n")
+    p.write_bytes(lf)
+    entry = {"id": 4242, "source_hash": source_fingerprint(str(p), str(tmp_path))}
+    p.write_bytes(lf.replace(b"\n", b"\r\n"))
+
+    row = _synced_row(tmp_path, "01_Intro/01_Welcome.qmd", entry,
+                      FakeItem("Welcome", content_id=4242))
+
+    assert row["local_changed"] is False
+
+
+def test_uploaded_file_is_compared_by_its_bytes(tmp_path):
+    """PDFs and slides are fingerprinted as files, the way upload_file records them."""
+    from handlers.fingerprint import file_fingerprint
+    p = tmp_path / "01_Docs" / "Slides.pdf"
+    p.parent.mkdir(parents=True)
+    p.write_bytes(b"%PDF-1.7 slides")
+    entry = {"id": 99, "url": "https://canvas.test/files/99",
+             "source_hash": file_fingerprint(str(p))}
+    _bump_mtime(p)
+
+    row = _synced_row(tmp_path, "01_Docs/Slides.pdf", entry,
+                      FakeItem("Slides.pdf", type="File", content_id=99))
+
+    assert row["local_changed"] is False
+
+
+def test_classic_quiz_counts_its_description_file(tmp_path):
+    """Only the classic quiz handler adds description_file to the fingerprint."""
+    from handlers.fingerprint import source_fingerprint
+    d = tmp_path / "01_Quiz"
+    d.mkdir()
+    (d / "intro.md").write_text("Read this first.\n", encoding="utf-8")
+    p = d / "Q.json"
+    p.write_text(json.dumps({"canvas": {"title": "Q", "description_file": "intro.md"},
+                             "questions": []}), encoding="utf-8")
+    recorded = source_fingerprint(str(p), str(tmp_path), extra_paths=[str(d / "intro.md")])
+    entry = {"id": 7, "source_hash": recorded}
+
+    row = _synced_row(tmp_path, "01_Quiz/Q.json", entry,
+                      FakeItem("Q", type="Quiz", content_id=7))
+    assert row["local_changed"] is False
+
+    (d / "intro.md").write_text("Read this first. Edited.\n", encoding="utf-8")
+    row = _synced_row(tmp_path, "01_Quiz/Q.json", entry,
+                      FakeItem("Q", type="Quiz", content_id=7))
+    assert row["local_changed"] is True
+
+
+def test_entry_without_a_fingerprint_leaves_it_to_the_timestamps(tmp_path):
+    """None, not False: maps written before fingerprints have nothing to compare."""
+    _qmd(tmp_path, "01_Intro/01_Welcome.qmd", "Welcome")
+
+    row = _synced_row(tmp_path, "01_Intro/01_Welcome.qmd", {"id": 4242},
+                      FakeItem("Welcome", content_id=4242))
+
+    assert row["local_changed"] is None
