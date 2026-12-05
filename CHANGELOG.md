@@ -5,6 +5,38 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 
 ## Unreleased
 
+### Files outside modules on the Course Board (#60)
+
+- **Each file synced outside any module gets a full row** under "Outside modules", like a
+  module item: its sync status, whether it is published, a link to Canvas, Delete, and
+  Diff when Canvas has changed. They used to be a list of names. The count says how many
+  are synced.
+- **The publish toggle works on the page, assignment or quiz itself**, as it is in no
+  module, and writes `published` into the file as module items do. **Pull published
+  state** copies it from Canvas for these files too.
+- **Delete removes the Canvas object, the file and its line in `_modules.yml`.** An
+  uploaded file (a PDF, an image) outside modules has Delete but no publish toggle.
+
+### Subheaders and external links have a sync status (#46)
+
+- **The Course Board shows them as "In sync", "Local newer" or "Canvas newer"**, not
+  "Unknown". The sync now records them in the sync map. Their only content is the
+  title, indent, URL and new-tab setting, so the board compares all of it with Canvas
+  for free: a subheader renamed in Canvas shows "Canvas newer", and the tooltip says
+  what differs.
+- **Renaming a subheader, or giving a link a new URL, updates the item in Canvas.** It
+  used to add a second item next to the old one.
+- **`new_tab` now reaches links that already exist**, when the file sets it. A link
+  set to open in a new tab by hand in Canvas keeps that while the file says nothing.
+
+### Files outside modules may live in a folder (#71)
+
+- **`_modules.yml` can list a file with its folder**, `- Worked examples/Centroid.qmd`,
+  to sync it outside any module without moving it to the course root. Its links and its
+  sync record stay as they are. Only the listed files in the folder are synced.
+- `cqs check` reports a file listed this way that is in a module folder. It stays in its
+  module.
+
 ### New Quiz settings that never reached Canvas (#65)
 
 These were sent under names Canvas silently drops, or without the switch the API

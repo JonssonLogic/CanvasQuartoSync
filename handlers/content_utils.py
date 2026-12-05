@@ -884,6 +884,43 @@ def save_mapped_id(content_root, file_path, canvas_id, source_hash=None):
     save_sync_map(content_root, sync_map)
 
 
+def save_module_item_record(content_root, file_path, module_item_id, kind, source_hash):
+    """Record a subheader or external link: items that exist only in a module (#46).
+
+    They have no content object of their own, so the entry keeps the *module item*
+    id as ``module_item_id`` and has no ``id``: everything that reads ``id`` takes
+    it for a page, assignment, quiz or file id, and a module item id would be
+    mistaken for one. Written only when something changed, so a shared map is
+    not rewritten on every sync. Returns True if it was written.
+    """
+    rel_path = os.path.relpath(file_path, content_root).replace('\\', '/')
+    sync_map = load_sync_map(content_root)
+    old = sync_map.get(rel_path)
+    if (isinstance(old, dict) and str(old.get('module_item_id')) == str(module_item_id)
+            and old.get('source_hash') == source_hash and old.get('canvas_kind') == kind):
+        return False
+    entry = {
+        'module_item_id': module_item_id,
+        'canvas_kind': kind,
+        'source_hash': source_hash,
+        'last_synced_at': _now_iso(),
+    }
+    if _SYNC_IDENTITY:
+        entry['last_synced_by'] = _SYNC_IDENTITY
+    sync_map[rel_path] = entry
+    save_sync_map(content_root, sync_map)
+    return True
+
+
+def mapped_module_item_id(content_root, file_path):
+    """The module item id recorded for a subheader or external link, or None."""
+    if not content_root:
+        return None
+    rel_path = os.path.relpath(file_path, content_root).replace('\\', '/')
+    entry = load_sync_map(content_root).get(rel_path)
+    return entry.get('module_item_id') if isinstance(entry, dict) else None
+
+
 def source_unchanged(content_root, file_path, map_entry, fingerprint, legacy_mtime=None):
     """Has the source been published exactly as it is now?
 

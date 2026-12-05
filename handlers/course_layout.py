@@ -9,6 +9,7 @@ module panel and rollups. There are two ways a course can say it:
     - Kursdokumentation
     - Elektroniklabbar: Elektronik - labbar     # folder: Canvas name
     - Startsida.qmd                             # a file: synced outside any module
+    - Tentamen 2027-01-15/tentaquiz.qmd         # a file in a folder: outside any module too
 
 and in each module folder an optional ``_order.yml``::
 
@@ -90,7 +91,9 @@ class Layout:
     root: str
     mode: str
     modules: list = field(default_factory=list)
-    root_items: list = field(default_factory=list)   # files synced outside any module
+    # Files synced outside any module, course-relative: 'Start.qmd', or
+    # 'Folder/file.qmd' for one listed in _modules.yml with its folder (#71).
+    root_items: list = field(default_factory=list)
     unlisted_dirs: list = field(default_factory=list)
     problems: list = field(default_factory=list)
 
@@ -109,9 +112,11 @@ class Layout:
         the sync would skip.
         """
         rel = _rel(self.root, path)
+        if any(f.lower() == rel.lower() for f in self.root_items):
+            return None, True
         parts = rel.split('/')
         if len(parts) == 1:
-            return None, any(f.lower() == rel.lower() for f in self.root_items)
+            return None, False
         if len(parts) != 2:
             return None, False
         mod = self.module(parts[0])
@@ -135,10 +140,13 @@ class Layout:
             return "it is not directly inside a module folder"
         if len(parts) == 1:
             return f"'{name}' is at the course root and not listed in {MODULES_FILE}"
+        own_line = (f"list the file itself in {MODULES_FILE} as '{rel}' to sync it "
+                    f"outside any module")
         if len(parts) > 2:
-            return "it is not directly inside a module folder"
+            return f"it is not directly inside a module folder ({own_line})"
         if mod is None:
-            return f"its folder '{parts[0]}' is not listed in {MODULES_FILE}"
+            return (f"its folder '{parts[0]}' is not listed in {MODULES_FILE} (list the "
+                    f"folder to make it a module, or {own_line})")
         if name.startswith(('_', '.')):
             return f"names starting with '_' are kept out unless listed in {parts[0]}/{ORDER_FILE}"
         return (f"it has no canvas.type, so it is included only when listed in "
@@ -163,6 +171,29 @@ def _rel(root, path):
     while path.startswith('./'):
         path = path[2:]
     return path
+
+
+def _clean_entry(name):
+    """An entry or path as written, with '/' separators and no stray slashes."""
+    return str(name).replace('\\', '/').strip().strip('/')
+
+
+def resolve_entry(root, entry):
+    """A ``_modules.yml`` entry as it is on disk, or None if it does not exist.
+
+    ``Folder`` or ``file.qmd`` at the root, or ``Folder/file.qmd`` (#71). Each
+    part matches case-insensitively, as the file systems most teachers use do.
+    """
+    current, parts = root, []
+    for part in entry.split('/'):
+        if not part or part in ('.', '..'):
+            return None
+        actual = _actual_names(current).get(part.lower())
+        if actual is None:
+            return None
+        parts.append(actual)
+        current = os.path.join(current, actual)
+    return '/'.join(parts) if parts else None
 
 
 def is_ordered(root):
@@ -347,24 +378,48 @@ def _load_ordered(root, is_content):
     seen = set()
 
     for name, disp in read_list(os.path.join(root, MODULES_FILE), layout.problems, MODULES_FILE):
-        key = name.strip('/').lower()
+        clean = _clean_entry(name)
+        key = clean.lower()
         if key in seen:
             continue
         seen.add(key)
-        actual = on_disk.get(key)
+        actual = resolve_entry(root, clean)
         if actual is None:
             layout.problems.append(Problem(
                 'warning', f"lists '{name}', which does not exist. Skipped.", MODULES_FILE))
             continue
         path = os.path.join(root, actual)
-        if os.path.isdir(path):
+        if '/' in actual:
+            # A file listed with its folder: outside any module, where it is (#71).
+            if os.path.isdir(path):
+                layout.problems.append(Problem(
+                    'warning', f"lists '{name}', a folder inside a folder. A module is a "
+                    f"folder at the course root. Skipped.", MODULES_FILE))
+            else:
+                layout.root_items.append(actual)
+        elif os.path.isdir(path):
             layout.modules.append(_load_module(root, actual, disp or actual, is_content, layout.problems))
         else:
             layout.root_items.append(actual)
 
+    # One file cannot be both a module item and outside every module. It stays in
+    # its module, as it was before the line was added.
+    module_dirs = {m.dir.lower() for m in layout.modules}
+    for rel in [r for r in layout.root_items if '/' in r]:
+        top = rel.split('/')[0]
+        if top.lower() in module_dirs:
+            layout.root_items.remove(rel)
+            layout.problems.append(Problem(
+                'error', f"lists '{rel}' on its own, but '{top}' is a module, so the file "
+                f"stays in that module. Move the file out of the folder, or remove the line.",
+                MODULES_FILE))
+
+    # A folder whose files are listed one by one is not a module waiting to be added.
+    holds_listed = {r.split('/')[0].lower() for r in layout.root_items if '/' in r}
     for entry in _listdir(root):
         path = os.path.join(root, entry)
-        if entry.lower() in seen or not os.path.isdir(path) or not _candidate(entry):
+        if (entry.lower() in seen or entry.lower() in holds_listed
+                or not os.path.isdir(path) or not _candidate(entry)):
             continue
         if any(_candidate(f) and os.path.isfile(os.path.join(path, f)) and is_content(os.path.join(path, f))
                for f in _listdir(path)):
@@ -488,9 +543,10 @@ def reconcile_orders(root, sync_map=None, is_content=None, write=True):
 def module_entries(root):
     """``_modules.yml`` as written, duplicates and missing folders dropped."""
     entries, seen = [], set()
-    on_disk = _actual_names(root)
     for name, disp in read_list(os.path.join(root, MODULES_FILE)):
-        actual = on_disk.get(name.strip('/').lower())
+        # Resolved part by part: a 'Folder/file.qmd' entry (#71) must survive
+        # every rewrite of the file, not be dropped as a name not at the root.
+        actual = resolve_entry(root, _clean_entry(name))
         if actual and actual.lower() not in seen:
             seen.add(actual.lower())
             entries.append((actual, disp))
@@ -537,18 +593,33 @@ def remove_item(root, rel_path):
     that it does not exist. Other entries stay as written, missing or not.
     Returns True if the order file changed.
     """
-    parts = rel_path.replace('\\', '/').split('/', 1)
+    rel = _clean_entry(rel_path)
+    changed = _unlist_from_modules(root, rel)
+    parts = rel.split('/', 1)
     if len(parts) != 2:
-        return False
+        return changed
     dir_name, filename = parts
     path = os.path.join(root, dir_name, ORDER_FILE)
     if not os.path.isfile(path):
-        return False
+        return changed
     names = [name for name, _ in read_list(path)]
     keep = [n for n in names if n.lower() != filename.lower()]
     if len(keep) == len(names):
-        return False
+        return changed
     write_order(root, dir_name, keep)
+    return True
+
+
+def _unlist_from_modules(root, rel):
+    """Drop a deleted file that ``_modules.yml`` lists outside any module."""
+    path = os.path.join(root, MODULES_FILE)
+    if not os.path.isfile(path):
+        return False
+    entries = read_list(path)
+    keep = [e for e in entries if _clean_entry(e[0]).lower() != rel.lower()]
+    if len(keep) == len(entries):
+        return False
+    write_modules(root, keep)
     return True
 
 

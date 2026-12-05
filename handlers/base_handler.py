@@ -121,13 +121,20 @@ class BaseHandler(ABC):
         # (PDF, ZIP), whose state is then the Course Board's to change.
         initial_published = item_dict.get('initial_published')
 
+        # Recorded for subheaders and external links (#46): with it, a renamed
+        # subheader or a link given a new URL is the same item, not a new one.
+        known_item_id = item_dict.get('module_item_id')
+
         # Validate indent
         indent = max(0, min(5, int(indent)))
 
-        items = module.get_module_items()
+        items = list(module.get_module_items())
 
         existing_item = None
-        for item in items:
+        if known_item_id is not None:
+            existing_item = next((i for i in items if i.type == item_type
+                                  and str(i.id) == str(known_item_id)), None)
+        for item in ([] if existing_item else items):
             if item.type != item_type:
                 continue
 
@@ -165,6 +172,17 @@ class BaseHandler(ABC):
                 logger.debug("      Updating indent: %s -> %s", existing_item.indent, indent)
                 updates['indent'] = indent
 
+            # An external link's target and new-tab setting. Matched by its
+            # recorded id, the URL may have changed in the file.
+            if item_type == 'ExternalUrl':
+                if external_url and not same_external_url(
+                        getattr(existing_item, 'external_url', None), external_url):
+                    logger.debug("      Updating URL: %s", external_url)
+                    updates['external_url'] = external_url
+                if (new_tab is not None
+                        and bool(getattr(existing_item, 'new_tab', False)) != bool(new_tab)):
+                    updates['new_tab'] = bool(new_tab)
+
             # Check Published (If provided)
             # Note: SubHeaders rely on this heavily.
             if published is not None and getattr(existing_item, 'published', None) != published:
@@ -200,6 +218,21 @@ class BaseHandler(ABC):
                 logger.debug("      Setting published: %s", published)
                 new_item.edit(module_item={'published': published})
             return new_item
+
+    def sync_module_only_item(self, file_path, content_root, module, kind, item_dict, indent=0):
+        """Add or update a subheader or external link, and record it in the sync map.
+
+        These exist only as module items, so the record holds the module item
+        id, which the next sync follows (``save_module_item_record``).
+        """
+        from handlers.content_utils import mapped_module_item_id, save_module_item_record
+        from handlers.fingerprint import source_fingerprint
+        known = mapped_module_item_id(content_root, file_path)
+        item = self.add_to_module(module, {**item_dict, 'module_item_id': known}, indent=indent)
+        if item is not None and content_root and getattr(item, 'id', None) is not None:
+            save_module_item_record(content_root, file_path, item.id, kind,
+                                    source_fingerprint(file_path, content_root))
+        return item
 
     def _cleanup(self, qmd_path, html_path, files_dir):
         """Clean up temporary files from Quarto render."""

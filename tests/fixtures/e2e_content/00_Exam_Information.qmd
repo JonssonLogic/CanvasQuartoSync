@@ -1,0 +1,10 @@
+---
+title: "Exam Information"
+canvas:
+  type: page
+  published: false
+---
+
+A page at the course root: synced outside any module. The E2E suite checks
+that the Course Board gives it a full row, and that its publish toggle works
+on the page itself (#60).

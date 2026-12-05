@@ -47,6 +47,11 @@ interface ModuleItem {
   last_synced_at?: string;
   // true drifted, false checked and clean, null/undefined not checked.
   canvas_drift?: boolean | null;
+  // Subheaders and external links: how Canvas differs from the file (#46).
+  drift_detail?: string;
+  // A file outside modules (#60): no module item; content_id is its own id.
+  root?: boolean;
+  canvas_kind?: string;
   local_only?: boolean;
   // No Canvas connection: only the local side is known.
   offline?: boolean;
@@ -88,6 +93,8 @@ interface StructureData {
     root_items: string[];
   };
   modules: Module[];
+  // Files outside modules as full rows (#60). Absent from an older cqs.
+  root_rows?: ModuleItem[];
 }
 
 export async function openCourseBoard(context: vscode.ExtensionContext): Promise<void> {
@@ -674,7 +681,8 @@ async function handleBatchDelete(extensionPath: string, items: Record<string, un
   if (!ws || !items || items.length === 0) return;
 
   const modCount = items.filter(i => i.target === 'module').length;
-  const itemCount = items.filter(i => i.target === 'item').length;
+  // 'content': a page, assignment or quiz outside modules, deleted itself (#60).
+  const itemCount = items.filter(i => i.target === 'item' || i.target === 'content').length;
   const localCount = items.filter(i => i.target === 'local_file').length;
   const parts: string[] = [];
   if (modCount) parts.push(`${modCount} module${modCount > 1 ? 's' : ''} (and their contents)`);
@@ -856,7 +864,9 @@ function syncStatus(item: ModuleItem): { cls: string; text: string; title: strin
     return {
       cls: 'canvas-newer',
       text: 'Canvas newer',
-      title: 'Canvas content differs from what was last synced. Syncing overwrites it.',
+      title: item.drift_detail
+        ? 'Changed in Canvas since the last sync: ' + item.drift_detail + '. Syncing puts the file\'s version back.'
+        : 'Canvas content differs from what was last synced. Syncing overwrites it.',
     };
   }
 
@@ -982,10 +992,172 @@ function jsArg(s: string): string {
   return esc(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
+/** Where a row sits: in a module, or among the files outside modules (#60). */
+interface RowContext {
+  online: boolean;
+  ordered: boolean;
+  inLayout: boolean;
+  // False only for a module Canvas does not have yet: Sync then creates it.
+  hasCanvas: boolean;
+  localDir: string;
+  modDir: string;
+  modName: string;
+  modId: number | null;
+}
+
+// Files outside modules that can be published on their own; a file's state is
+// its module item's, and it has none.
+const ROOT_PUBLISHABLE = ['page', 'assignment', 'new_quiz', 'classic_quiz'];
+
+/** One item row: the same for module items and for files outside modules. */
+function renderItemRow(item: ModuleItem, ctx: RowContext): string {
+  const { online, ordered, inLayout, hasCanvas, localDir, modDir } = ctx;
+  const mod = { id: ctx.modId, name: ctx.modName };
+  let h = '';
+  const isLocalOnly = !!item.local_only;
+  const hasLocal = !!item.local_path;
+  const icon = (isLocalOnly || item.offline) ? '&#x1F4C4;' : (TYPE_ICONS[item.type] || '&#x1F4E6;');
+  const excluded = item.included === false;
+
+  const status = excluded ? {
+    cls: 'excluded',
+    text: 'Not in order',
+    title: 'Matched to a local file that the course layout does not include, so a sync leaves it alone. '
+      + 'Add it to the module to keep it in sync.',
+  } : syncStatus(item);
+  const clickCls = item.html_url ? ' clickable' : '';
+  const safePath = hasLocal ? esc(item.local_path!.replace(/\\/g, '/')) : '';
+  const draggableRow = ordered && inLayout && hasLocal && !excluded
+    && localDir !== '' && item.local_path!.split('/')[0] === localDir;
+  // Title links to Canvas, or to the file when there is no Canvas item
+  let titleClick = '';
+  if (item.html_url) {
+    titleClick = ' onclick="openUrl(\'' + esc(item.html_url).replace(/'/g, "\\'") + '\')"';
+  } else if (hasLocal) {
+    titleClick = ' onclick="openFile(\'' + safePath.replace(/'/g, "\\'") + '\')"';
+  }
+
+  // Badge text
+  const badgeText = item.offline ? 'Local' : isLocalOnly ? 'Not synced' : item.type;
+  const badgeCls = (isLocalOnly || item.offline) ? ' not-synced-badge' : '';
+
+  // Build import data for canvas-only items
+  const importDataObj = (!hasLocal && !isLocalOnly) ? {
+    module_dir: modDir,
+    module_name: mod.name,
+    item_type: item.type,
+    content_id: item.content_id || null,
+    page_url: item.page_url || null,
+    title: item.title,
+    published: item.published,
+    indent: item.indent,
+    external_url: item.external_url || '',
+  } : null;
+
+  const dataKind = !online ? 'local' : (hasLocal && !excluded) ? 'sync' : hasLocal ? 'local' : 'import';
+  const dataVal = hasLocal ? safePath : (importDataObj ? esc(JSON.stringify(importDataObj)) : '');
+  // Build delete payload for this item
+  let deleteObj: Record<string, unknown>;
+  if (isLocalOnly || item.offline) {
+    deleteObj = { target: 'local_file', local_path: hasLocal ? item.local_path : '' };
+  } else if (item.module_item_id) {
+    deleteObj = { target: 'item', module_id: mod.id, item_id: item.module_item_id, local_path: hasLocal ? item.local_path : '' };
+  } else if (item.root && item.content_id != null) {
+    deleteObj = { target: 'content', kind: item.canvas_kind, id: item.content_id, local_path: hasLocal ? item.local_path : '' };
+  } else {
+    deleteObj = { target: 'local_file', local_path: hasLocal ? item.local_path : '' };
+  }
+  const deleteVal = esc(JSON.stringify(deleteObj));
+  h += '<div class="item' + clickCls + (draggableRow ? ' drag-item' : '') + '"'
+    + (draggableRow ? ' draggable="true" data-path="' + safePath + '"' : '')
+    + ' data-kind="' + dataKind + '" data-value="' + dataVal.replace(/"/g, '&quot;') + '">';
+  h += '<span class="cb-cell"><input type="checkbox" class="item-cb" onclick="event.stopPropagation();onCheckChanged()" data-kind="' + dataKind + '" data-value="' + dataVal.replace(/"/g, '&quot;') + '" data-delete="' + deleteVal.replace(/"/g, '&quot;') + '"></span>';
+  h += '<span class="icon" title="' + esc(badgeText) + '">' + icon + '</span>';
+  // A rollup target carries its button inside the title cell, at the
+  // right edge, so it sits left of the type badge without adding a grid
+  // column that every other row would have to leave empty.
+  const ru = hasLocal ? rollups.get(rollupKey(item.local_path!)) : undefined;
+  if (ru) {
+    h += '<span class="title has-rollup"><span class="title-text"' + titleClick + '>' + esc(item.title) + '</span>'
+      + '<span class="rollup-ctl" data-rollup="' + esc(rollupKey(item.local_path!)) + '">'
+      + renderRollupCtl(ru) + '</span></span>';
+  } else {
+    h += '<span class="title"' + titleClick + '>' + esc(item.title) + '</span>';
+  }
+  h += '<span class="type-badge' + badgeCls + '">' + badgeText + '</span>';
+  const updatedText = item.updated_at ? relativeTime(item.updated_at) : '';
+  const updatedFull = item.updated_at || '';
+  h += '<span class="updated" title="' + esc(updatedFull) + '">' + updatedText + '</span>';
+  const pathText = hasLocal ? esc(item.local_path!) : (item.external_url ? esc(item.external_url) : '');
+  if (hasLocal) {
+    h += '<span class="local-path clickable" title="' + pathText + '" onclick="openFile(\'' + safePath.replace(/'/g, "\\'") + '\')">' + pathText + '</span>';
+  } else {
+    h += '<span class="local-path" title="' + pathText + '">' + pathText + '</span>';
+  }
+
+  h += '<span class="status ' + status.cls + '" title="' + esc(status.title) + '">'
+    + status.text + '</span>';
+
+  // Action buttons
+  h += '<span class="actions">';
+  if (online) {
+    // Publish/unpublish toggle for Canvas items (not local-only). A file
+    // outside modules has no module item: its own object carries the state.
+    const rootPublishable = !!item.root && item.content_id != null
+      && ROOT_PUBLISHABLE.includes(item.canvas_kind || '');
+    if (!isLocalOnly && (item.module_item_id || rootPublishable)) {
+      const togglePub = !item.published;
+      // Words, not a green or grey circle. It sits next to the sync status,
+      // and a row should not need colour vision to be read.
+      const pubTitle = item.published ? 'Published. Click to unpublish.' : 'Draft. Click to publish.';
+      const pubBtnCls = item.published ? 'pub-on' : 'pub-off';
+      const pubTarget = item.module_item_id
+        ? '{target:\'item\',module_id:' + mod.id + ',item_id:' + item.module_item_id
+        // An old map may hold a page's slug as its id: quoted, never raw in the attribute.
+        : '{target:\'content\',kind:\'' + jsArg(item.canvas_kind || '') + '\',id:'
+          + (typeof item.content_id === 'number' ? String(item.content_id) : '\'' + jsArg(String(item.content_id)) + '\'');
+      h += '<button class="action-btn pub-btn ' + pubBtnCls + '" onclick="event.stopPropagation();doSetPublished('
+        + pubTarget + ',published:' + togglePub
+        // The file is written too, so the next sync keeps the new state.
+        + (hasLocal ? ',local_path:\'' + safePath.replace(/'/g, "\\'") + '\'' : '')
+        + '})" title="' + pubTitle + '">'
+        + (item.published ? 'Published' : 'Draft') + '</button>';
+    }
+    // Only offered where Canvas is known to differ. Everywhere else it
+    // would spend a Canvas round trip to say "nothing changed".
+    // Subheaders and links have no content to diff; their tooltip names the difference.
+    const moduleOnly = item.type === 'SubHeader' || item.type === 'ExternalUrl';
+    if (hasLocal && !moduleOnly && (status.cls === 'canvas-newer' || status.cls === 'check-canvas')) {
+      h += '<button class="action-btn diff-btn" onclick="event.stopPropagation();doDiff(\''
+        + safePath.replace(/'/g, "\\'") + '\')" title="Show what changed in Canvas, side by side with your local file">Diff</button>';
+    }
+    if (excluded && ordered) {
+      h += '<button class="action-btn new-btn" onclick="event.stopPropagation();boardOp({op:\'include-item\',path:\''
+        + safePath.replace(/'/g, "\\'") + '\'})" title="List the file in this module\'s _order.yml so the sync keeps it">+ Add</button>';
+    } else if (isLocalOnly || hasLocal) {
+      // Has local file: Sync button
+      h += '<button class="action-btn sync-btn" onclick="event.stopPropagation();doSync(\''
+        + safePath.replace(/'/g, "\\'") + '\')" title="' + (hasCanvas ? 'Upload to Canvas' : 'Create the module in Canvas and upload this file') + '">Sync &#x2191;</button>';
+    } else {
+      // Canvas-only: Import button
+      const importData = esc(JSON.stringify(importDataObj));
+      h += '<button class="action-btn import-btn" onclick="event.stopPropagation();doImport(\''
+        + importData.replace(/'/g, '&#39;') + '\')" title="Import from Canvas">Import &#x2193;</button>';
+    }
+  }
+  h += '</span>';
+  h += '</div>';
+  if (ru) {
+    h += '<div class="rollup-summary" data-ctx="row" data-rollup="' + esc(rollupKey(item.local_path!)) + '">'
+      + renderRollupSummary(ru, 'row') + '</div>';
+  }
+  return h;
+}
+
 function renderBody(data: StructureData): string {
   const online = data.connected !== false;
   const ordered = data.layout?.mode === 'order-files';
-  const allItems = data.modules.flatMap(m => m.items);
+  const allItems = data.modules.flatMap(m => m.items).concat(data.root_rows || []);
   // Compute counts excluding local-only items from canvas totals
   const canvasItems = allItems.filter(i => !i.local_only && !i.offline).length;
   const syncedItems = allItems.filter(i => i.local_path && !i.local_only && !i.offline).length;
@@ -1127,132 +1299,11 @@ function renderBody(data: StructureData): string {
     h += '</div>';
     h += '<div class="module-items" id="items-' + mi + '" data-dir="' + esc(localDir) + '">';
 
+    const rowCtx: RowContext = {
+      online, ordered, inLayout, hasCanvas, localDir, modDir, modName: mod.name, modId: mod.id,
+    };
     for (const item of mod.items) {
-      const isLocalOnly = !!item.local_only;
-      const hasLocal = !!item.local_path;
-      const icon = (isLocalOnly || item.offline) ? '&#x1F4C4;' : (TYPE_ICONS[item.type] || '&#x1F4E6;');
-      const excluded = item.included === false;
-
-      const status = excluded ? {
-        cls: 'excluded',
-        text: 'Not in order',
-        title: 'Matched to a local file that the course layout does not include, so a sync leaves it alone. '
-          + 'Add it to the module to keep it in sync.',
-      } : syncStatus(item);
-      const clickCls = item.html_url ? ' clickable' : '';
-      const safePath = hasLocal ? esc(item.local_path!.replace(/\\/g, '/')) : '';
-      const draggableRow = ordered && inLayout && hasLocal && !excluded
-        && localDir !== '' && item.local_path!.split('/')[0] === localDir;
-      // Title links to Canvas, or to the file when there is no Canvas item
-      let titleClick = '';
-      if (item.html_url) {
-        titleClick = ' onclick="openUrl(\'' + esc(item.html_url).replace(/'/g, "\\'") + '\')"';
-      } else if (hasLocal) {
-        titleClick = ' onclick="openFile(\'' + safePath.replace(/'/g, "\\'") + '\')"';
-      }
-
-      // Badge text
-      const badgeText = item.offline ? 'Local' : isLocalOnly ? 'Not synced' : item.type;
-      const badgeCls = (isLocalOnly || item.offline) ? ' not-synced-badge' : '';
-
-      // Build import data for canvas-only items
-      const importDataObj = (!hasLocal && !isLocalOnly) ? {
-        module_dir: modDir,
-        module_name: mod.name,
-        item_type: item.type,
-        content_id: item.content_id || null,
-        page_url: item.page_url || null,
-        title: item.title,
-        published: item.published,
-        indent: item.indent,
-        external_url: item.external_url || '',
-      } : null;
-
-      const dataKind = !online ? 'local' : (hasLocal && !excluded) ? 'sync' : hasLocal ? 'local' : 'import';
-      const dataVal = hasLocal ? safePath : (importDataObj ? esc(JSON.stringify(importDataObj)) : '');
-      // Build delete payload for this item
-      let deleteObj: Record<string, unknown>;
-      if (isLocalOnly || item.offline) {
-        deleteObj = { target: 'local_file', local_path: hasLocal ? item.local_path : '' };
-      } else if (item.module_item_id) {
-        deleteObj = { target: 'item', module_id: mod.id, item_id: item.module_item_id, local_path: hasLocal ? item.local_path : '' };
-      } else {
-        deleteObj = { target: 'local_file', local_path: hasLocal ? item.local_path : '' };
-      }
-      const deleteVal = esc(JSON.stringify(deleteObj));
-      h += '<div class="item' + clickCls + (draggableRow ? ' drag-item' : '') + '"'
-        + (draggableRow ? ' draggable="true" data-path="' + safePath + '"' : '')
-        + ' data-kind="' + dataKind + '" data-value="' + dataVal.replace(/"/g, '&quot;') + '">';
-      h += '<span class="cb-cell"><input type="checkbox" class="item-cb" onclick="event.stopPropagation();onCheckChanged()" data-kind="' + dataKind + '" data-value="' + dataVal.replace(/"/g, '&quot;') + '" data-delete="' + deleteVal.replace(/"/g, '&quot;') + '"></span>';
-      h += '<span class="icon" title="' + esc(badgeText) + '">' + icon + '</span>';
-      // A rollup target carries its button inside the title cell, at the
-      // right edge, so it sits left of the type badge without adding a grid
-      // column that every other row would have to leave empty.
-      const ru = hasLocal ? rollups.get(rollupKey(item.local_path!)) : undefined;
-      if (ru) {
-        h += '<span class="title has-rollup"><span class="title-text"' + titleClick + '>' + esc(item.title) + '</span>'
-          + '<span class="rollup-ctl" data-rollup="' + esc(rollupKey(item.local_path!)) + '">'
-          + renderRollupCtl(ru) + '</span></span>';
-      } else {
-        h += '<span class="title"' + titleClick + '>' + esc(item.title) + '</span>';
-      }
-      h += '<span class="type-badge' + badgeCls + '">' + badgeText + '</span>';
-      const updatedText = item.updated_at ? relativeTime(item.updated_at) : '';
-      const updatedFull = item.updated_at || '';
-      h += '<span class="updated" title="' + esc(updatedFull) + '">' + updatedText + '</span>';
-      const pathText = hasLocal ? esc(item.local_path!) : (item.external_url ? esc(item.external_url) : '');
-      if (hasLocal) {
-        h += '<span class="local-path clickable" title="' + pathText + '" onclick="openFile(\'' + safePath.replace(/'/g, "\\'") + '\')">' + pathText + '</span>';
-      } else {
-        h += '<span class="local-path" title="' + pathText + '">' + pathText + '</span>';
-      }
-
-      h += '<span class="status ' + status.cls + '" title="' + esc(status.title) + '">'
-        + status.text + '</span>';
-
-      // Action buttons
-      h += '<span class="actions">';
-      if (online) {
-        // Publish/unpublish toggle for Canvas items (not local-only)
-        if (!isLocalOnly && item.module_item_id) {
-          const togglePub = !item.published;
-          // Words, not a green or grey circle. It sits next to the sync status,
-          // and a row should not need colour vision to be read.
-          const pubTitle = item.published ? 'Published. Click to unpublish.' : 'Draft. Click to publish.';
-          const pubBtnCls = item.published ? 'pub-on' : 'pub-off';
-          h += '<button class="action-btn pub-btn ' + pubBtnCls + '" onclick="event.stopPropagation();doSetPublished({target:\'item\',module_id:'
-            + mod.id + ',item_id:' + item.module_item_id + ',published:' + togglePub
-            // The file is written too, so the next sync keeps the new state.
-            + (hasLocal ? ',local_path:\'' + safePath.replace(/'/g, "\\'") + '\'' : '')
-            + '})" title="' + pubTitle + '">'
-            + (item.published ? 'Published' : 'Draft') + '</button>';
-        }
-        // Only offered where Canvas is known to differ. Everywhere else it
-        // would spend a Canvas round trip to say "nothing changed".
-        if (hasLocal && (status.cls === 'canvas-newer' || status.cls === 'check-canvas')) {
-          h += '<button class="action-btn diff-btn" onclick="event.stopPropagation();doDiff(\''
-            + safePath.replace(/'/g, "\\'") + '\')" title="Show what changed in Canvas, side by side with your local file">Diff</button>';
-        }
-        if (excluded && ordered) {
-          h += '<button class="action-btn new-btn" onclick="event.stopPropagation();boardOp({op:\'include-item\',path:\''
-            + safePath.replace(/'/g, "\\'") + '\'})" title="List the file in this module\'s _order.yml so the sync keeps it">+ Add</button>';
-        } else if (isLocalOnly || hasLocal) {
-          // Has local file: Sync button
-          h += '<button class="action-btn sync-btn" onclick="event.stopPropagation();doSync(\''
-            + safePath.replace(/'/g, "\\'") + '\')" title="' + (hasCanvas ? 'Upload to Canvas' : 'Create the module in Canvas and upload this file') + '">Sync &#x2191;</button>';
-        } else {
-          // Canvas-only: Import button
-          const importData = esc(JSON.stringify(importDataObj));
-          h += '<button class="action-btn import-btn" onclick="event.stopPropagation();doImport(\''
-            + importData.replace(/'/g, '&#39;') + '\')" title="Import from Canvas">Import &#x2193;</button>';
-        }
-      }
-      h += '</span>';
-      h += '</div>';
-      if (ru) {
-        h += '<div class="rollup-summary" data-ctx="row" data-rollup="' + esc(rollupKey(item.local_path!)) + '">'
-          + renderRollupSummary(ru, 'row') + '</div>';
-      }
+      h += renderItemRow(item, rowCtx);
     }
     if (dragMod && mod.items.length === 0) {
       h += '<div class="drop-empty">Empty. Drag items here, or use + New.</div>';
@@ -1305,12 +1356,26 @@ function renderBody(data: StructureData): string {
     h += '</div></div>';
   }
 
-  // Files synced outside any module
-  const rootItems = data.layout?.root_items || [];
-  if (rootItems.length > 0) {
+  // Files synced outside any module (#60): full rows, like module items.
+  const rootRows = data.root_rows;
+  if (rootRows && rootRows.length > 0) {
+    const rootSynced = rootRows.filter(i => !i.local_only && !i.offline).length;
     h += '<div class="module orphan-module"><div class="module-header"><span style="flex:1">Outside modules</span>'
-      + '<span class="count">synced as pages without a module</span></div><div class="side-list">';
-    for (const f of rootItems) {
+      + '<span class="count" title="Pages, assignments and quizzes in no module. _modules.yml lists them.">'
+      + (online ? rootSynced + '/' + rootRows.length + ' synced' : rootRows.length + ' files') + '</span></div>';
+    h += '<div class="module-items">';
+    const rootCtx: RowContext = {
+      online, ordered, inLayout: true, hasCanvas: true, localDir: '', modDir: '', modName: '', modId: null,
+    };
+    for (const item of rootRows) {
+      h += renderItemRow(item, rootCtx);
+    }
+    h += '</div></div>';
+  } else if (!rootRows && (data.layout?.root_items || []).length > 0) {
+    // An older cqs sends file names only.
+    h += '<div class="module orphan-module"><div class="module-header"><span style="flex:1">Outside modules</span>'
+      + '<span class="count">synced without a module</span></div><div class="side-list">';
+    for (const f of data.layout!.root_items) {
       h += '<div class="side-row"><span class="clickable" onclick="openFile(\'' + jsArg(f) + '\')">&#x1F4C4; ' + esc(f) + '</span>'
         + (online ? '<button class="action-btn sync-btn" onclick="doSync(\'' + jsArg(f) + '\')">Sync &#x2191;</button>' : '') + '</div>';
     }

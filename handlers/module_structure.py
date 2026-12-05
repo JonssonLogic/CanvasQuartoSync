@@ -176,6 +176,138 @@ def _interleave(local, canvas, match_of, key=id):
     return out
 
 
+# Module items that exist only in a module: no page, assignment or file behind them.
+MODULE_ONLY_TYPES = ('SubHeader', 'ExternalUrl')
+
+
+def module_only_drift(item, abs_path):
+    """How a subheader or external link in Canvas differs from its file.
+
+    A list of differences, empty when they agree, or None when the file cannot
+    be read. Published is left out: the board shows it on its own, and Refresh
+    copies Canvas's state into the file. ``new_tab`` counts only when the file
+    sets it, as the sync only enforces it then.
+    """
+    from handlers.base_handler import same_external_url
+    try:
+        if item.type == 'SubHeader':
+            from handlers.subheader_handler import subheader_fields
+            want = subheader_fields(abs_path)
+        else:
+            from handlers.external_link_handler import external_link_fields
+            want = external_link_fields(abs_path)
+    except Exception:
+        return None
+    differences = []
+    canvas_title = getattr(item, 'title', '')
+    if canvas_title != want['title']:
+        differences.append(f'title in Canvas is "{canvas_title}", the file says "{want["title"]}"')
+    try:
+        want_indent = max(0, min(5, int(want.get('indent') or 0)))
+    except (TypeError, ValueError):
+        want_indent = 0
+    if int(getattr(item, 'indent', 0) or 0) != want_indent:
+        differences.append(f'indent in Canvas is {getattr(item, "indent", 0)}, the file says {want_indent}')
+    if item.type == 'ExternalUrl':
+        if want.get('url') and not same_external_url(getattr(item, 'external_url', None), want['url']):
+            differences.append(f'URL in Canvas is {getattr(item, "external_url", "")}, the file says {want["url"]}')
+        if want.get('new_tab') is not None and bool(getattr(item, 'new_tab', False)) != want['new_tab']:
+            differences.append('opens in a new tab in Canvas' if getattr(item, 'new_tab', False)
+                               else 'does not open in a new tab in Canvas')
+    return differences
+
+
+# Files outside modules: what each kind is called on the board, and which can be
+# published on their own (a file's state is its module item's, and it has none).
+_ROOT_TYPES = {'page': 'Page', 'assignment': 'Assignment', 'new_quiz': 'Quiz',
+               'classic_quiz': 'Quiz', 'file': 'File'}
+PUBLISHABLE_KINDS = ('page', 'assignment', 'new_quiz', 'classic_quiz')
+
+
+def root_kind(abs_path, entry):
+    """What a file outside modules is in Canvas: page, assignment, new_quiz,
+    classic_quiz or file. From the sync map when it says, else from the file."""
+    if isinstance(entry, dict) and entry.get('canvas_kind') in _ROOT_TYPES:
+        return entry['canvas_kind']
+    if not abs_path.endswith(('.qmd', '.md', '.json')):
+        return 'file'
+    meta = _canvas_meta(abs_path)
+    ctype = meta.get('type')
+    if ctype == 'new_quiz' or meta.get('quiz_engine') == 'new':
+        return 'new_quiz'
+    if ctype == 'quiz' or abs_path.endswith('.json'):
+        return 'classic_quiz'
+    if ctype == 'assignment':
+        return 'assignment'
+    return 'page'
+
+
+def _root_rows(course, content_root, layout, sync_map, root_lm, path_to_last_synced,
+               drifted_paths, pages_by_key, page_updated, local_item, with_drift=False):
+    """One row per file outside modules, shaped like a module item row (#60).
+
+    Their Canvas object is looked up by the id in the sync map: pages from the
+    listing already fetched, assignments and classic quizzes with one listing
+    each, and only when a file of that kind is there. A file with no id, or
+    whose object is gone from Canvas, is "Not synced".
+    """
+    if not layout.root_items:
+        return []
+    kinds = {}
+    for rel in layout.root_items:
+        kinds[rel] = root_kind(os.path.join(content_root, rel.replace('/', os.sep)), sync_map.get(rel))
+    needed = set(kinds.values())
+    assignments, quizzes = {}, {}
+    if needed & {'assignment', 'new_quiz'}:
+        assignments = {str(a.id): a for a in course.get_assignments()}
+    if 'classic_quiz' in needed:
+        quizzes = {str(q.id): q for q in course.get_quizzes()}
+
+    rows = []
+    for rel in layout.root_items:
+        entry = sync_map.get(rel)
+        canvas_id = entry.get('id') if isinstance(entry, dict) else entry
+        kind = kinds[rel]
+        obj = None
+        if canvas_id is not None:
+            key = str(canvas_id)
+            if kind == 'page':
+                obj = pages_by_key.get(key)
+            elif kind in ('assignment', 'new_quiz'):
+                obj = assignments.get(key)
+            elif kind == 'classic_quiz':
+                obj = quizzes.get(key)
+            elif kind == 'file':
+                try:
+                    obj = course.get_file(canvas_id)
+                except Exception:
+                    obj = None
+        row = local_item(root_lm, rel, True)
+        row.update({'root': True, 'canvas_kind': kind})
+        if obj is None:
+            rows.append(row)
+            continue
+        slug = (getattr(obj, 'url', '') or '').rsplit('/', 1)[-1] if kind == 'page' else None
+        if kind == 'file':
+            published = not getattr(obj, 'locked', False)
+        else:
+            published = bool(getattr(obj, 'published', False))
+        row.update({
+            'title': (getattr(obj, 'title', None) or getattr(obj, 'name', None)
+                      or getattr(obj, 'display_name', None) or row['title']),
+            'type': _ROOT_TYPES[kind],
+            'published': published,
+            'content_id': canvas_id,
+            'page_url': slug,
+            'html_url': getattr(obj, 'html_url', None) or '',
+            'updated_at': page_updated.get(slug, '') if slug else '',
+            'local_only': False,
+            'canvas_drift': (rel in drifted_paths) if with_drift else None,
+        })
+        rows.append(row)
+    return rows
+
+
 def fetch_module_structure(course, content_root: str,
                           with_drift: bool = False, problems=None) -> dict:
     """Fetch Canvas module structure and match against local files.
@@ -211,6 +343,10 @@ def fetch_module_structure(course, content_root: str,
     id_to_local = {}
     path_to_last_synced = {}
     pdf_owner = {}      # str(Canvas file id) -> the study guide that renders it
+    # Subheaders and external links are recorded by module item id (#46), a
+    # number from another table than page/assignment ids: kept apart, so one
+    # can never be taken for the other.
+    module_item_to_local = {}
 
     def _still_on_disk(rel: str) -> bool:
         return os.path.isfile(os.path.join(content_root, rel.replace('/', os.sep)))
@@ -239,6 +375,8 @@ def fetch_module_structure(course, content_root: str,
                     _claim(int(canvas_id), rel_path)
                 except (ValueError, TypeError):
                     pass
+            if entry.get('module_item_id') is not None:
+                module_item_to_local[str(entry['module_item_id'])] = rel_path
             # A study guide's PDF is rendered from the guide, so its Canvas
             # file belongs to the guide's source, not to a path of its own.
             if entry.get('pdf_file_id') is not None:
@@ -276,6 +414,10 @@ def fetch_module_structure(course, content_root: str,
         },
     }
 
+    # Titles of the files outside modules, for their rows (#60).
+    root_lm = {'titles': {rel: t for rel in layout.root_items
+                          for t in [_title_of(os.path.join(content_root, rel.replace('/', os.sep)))] if t}}
+
     def _local_item(lm, rel, canvas_known):
         """A row for a file with no Canvas item (yet)."""
         abs_p = os.path.join(content_root, rel.replace('/', os.sep))
@@ -311,6 +453,7 @@ def fetch_module_structure(course, content_root: str,
                 'unlisted': mod.unlisted,
             })
         base['modules'] = modules
+        base['root_rows'] = [_local_item(root_lm, rel, False) for rel in layout.root_items]
         return base
 
     # Batch-fetch updated_at for pages only (1 API call).
@@ -331,9 +474,12 @@ def fetch_module_structure(course, content_root: str,
     # module: the moment somebody renames the module in Canvas, the page looks
     # Canvas-only and its local file looks orphaned.
     page_id_by_slug = {}
+    pages_by_key = {}   # page_id and slug -> the page, for files outside modules
     for p in course.get_pages():
         url = getattr(p, 'url', '') or ''
         page_updated[url] = getattr(p, 'updated_at', '')
+        pages_by_key[str(getattr(p, 'page_id', ''))] = p
+        pages_by_key[url.rsplit('/', 1)[-1] if url else ''] = p
         page_id = getattr(p, 'page_id', None)
         if page_id is not None:
             page_id_by_slug[url] = page_id
@@ -352,6 +498,11 @@ def fetch_module_structure(course, content_root: str,
 
     def _id_match(item):
         """The local file for an item, from the sync map alone. No guessing."""
+        if item.type in MODULE_ONLY_TYPES:
+            # No content id of their own: only their recorded module item id
+            # says which file they are. Looking their id up among content ids
+            # could hit an unrelated page or assignment.
+            return module_item_to_local.get(str(getattr(item, 'id', '')))
         item_id = (getattr(item, 'content_id', None)
                    or getattr(item, 'page_url', None)
                    or getattr(item, 'id', None))
@@ -460,6 +611,15 @@ def fetch_module_structure(course, content_root: str,
         external_url = getattr(item, 'external_url', None)
         if external_url:
             row['external_url'] = external_url
+        if item_type in MODULE_ONLY_TYPES and local_path and row['local_changed'] is False:
+            # The file is as it was synced, so Canvas should say what it says.
+            # These items have nothing but these fields, all already fetched,
+            # so this is a full drift check at no cost (#46).
+            differences = module_only_drift(item, os.path.join(content_root, local_path.replace('/', os.sep)))
+            if differences is not None:
+                row['canvas_drift'] = bool(differences)
+                if differences:
+                    row['drift_detail'] = '; '.join(differences)
         return row
 
     def _module_rows(module, items, lm):
@@ -522,6 +682,10 @@ def fetch_module_structure(course, content_root: str,
             'unlisted': lm['mod'].unlisted if lm else [],
         })
 
+    base['root_rows'] = _root_rows(course, content_root, layout, sync_map, root_lm,
+                                   path_to_last_synced, drifted_paths, pages_by_key,
+                                   page_updated, _local_item, with_drift)
+
     base.update({
         'course_name': course.name,
         'course_code': getattr(course, 'course_code', ''),
@@ -567,10 +731,17 @@ def pull_published(structure: dict, content_root: str) -> list:
     Returns the relative paths that were changed.
     """
     changed = []
-    for mod in structure.get('modules', []):
+    # Files outside modules have no module item; their own Canvas object
+    # carries the state (#60).
+    root = [r for r in structure.get('root_rows', [])
+            if r.get('content_id') is not None and r.get('published') is not None
+            and r.get('canvas_kind') in PUBLISHABLE_KINDS]
+    for mod in structure.get('modules', []) + [{'items': root}]:
         for row in mod.get('items', []):
             rel = row.get('local_path')
-            if not rel or not row.get('module_item_id') or row.get('included') is False:
+            if not rel or row.get('included') is False:
+                continue
+            if not row.get('module_item_id') and not row.get('root'):
                 continue
             if row.get('type') == 'SubHeader':
                 continue

@@ -124,7 +124,9 @@ graphics/                 not listed in _modules.yml, so never a module
 - Both files are one `- name` per line. Keep it that way: git merges them line by line,
   and the tool reads a merged file even with duplicate lines.
 - A file at the content root syncs only if `_modules.yml` lists it, and then outside
-  any module.
+  any module. A file in a folder that is not a module can be listed the same way, with
+  its folder: `- Worked examples/Centroid.qmd`. Never list a file that is in a module
+  folder.
 - Plain filenames: `Welcome.qmd`, `Lab_1.qmd`. Don't add number prefixes.
 
 ### `NN_` prefixes (older courses)
