@@ -15,6 +15,8 @@ themed course (MECH201, Mechanics of Materials) that exercises:
   - New Quizzes (MC/multi/TF + result-view settings + omit_from_final_grade;
     numeric + formula; JSON; a 0-point self-check with hide_in_gradebook)
   - SubHeaders, External links (indented, new_tab)
+  - Module settings (_module.yml with sequential order; completion
+    requirements from frontmatter and, for a solo file, from _module.yml)
   - Study guide (preprocess, front_page, dual PDF output)
   - A solo file asset (CSV) uploaded as a module item
 """
@@ -367,6 +369,39 @@ class TestModuleItems:
         items = synced_modules["Introduction"].get_module_items()
         page = _find(items, lambda i: i.type == "Page" and getattr(i, "indent", 0) > 0)
         assert page is not None, "No indented Page item (formula sheet) in Introduction"
+
+
+# ---------------------------------------------------------------------------
+# Module settings and completion requirements (#64)
+# ---------------------------------------------------------------------------
+class TestModuleRequirements:
+
+    def _item(self, module, predicate):
+        return _find(module.get_module_items(), predicate)
+
+    def test_statics_requires_sequential_progress(self, synced_modules):
+        assert synced_modules["Statics"].require_sequential_progress is True
+
+    def test_modules_without_settings_are_left_alone(self, synced_modules):
+        assert not synced_modules["Introduction"].require_sequential_progress
+
+    def test_truss_requires_a_submission(self, synced_modules):
+        truss = self._item(synced_modules["Statics"], lambda i: i.title == "Truss Analysis")
+        assert (getattr(truss, "completion_requirement", None) or {}).get("type") == "must_submit"
+
+    def test_reflection_must_be_marked_done(self, synced_modules):
+        item = self._item(synced_modules["Statics"], lambda i: i.title == "Weekly Reflection")
+        assert (getattr(item, "completion_requirement", None) or {}).get("type") == "must_mark_done"
+
+    def test_item_that_declares_nothing_has_no_requirement(self, synced_modules):
+        item = self._item(synced_modules["Statics"], lambda i: "Group Design Project" in i.title)
+        assert not getattr(item, "completion_requirement", None)
+
+    def test_solo_file_gets_its_requirement_from_module_yml(self, synced_modules):
+        csv = self._item(synced_modules["Course Documents"],
+                         lambda i: i.type == "File" and "Material" in i.title)
+        assert csv is not None
+        assert (getattr(csv, "completion_requirement", None) or {}).get("type") == "must_view"
 
 
 # ---------------------------------------------------------------------------

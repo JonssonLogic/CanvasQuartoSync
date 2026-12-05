@@ -1,0 +1,3 @@
+# A requirement for an item without frontmatter (#64).
+completion_requirements:
+  02_Material_Properties.csv: must_view

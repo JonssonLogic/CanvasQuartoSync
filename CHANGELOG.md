@@ -5,6 +5,23 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 
 ## Unreleased
 
+### Completion requirements and sequential order from the course folder (#64)
+
+- **`completion_requirement` on any module item but a text header**: `must_view`,
+  `must_mark_done`, `must_contribute`, `must_submit`, `{min_score: N}`, or `none` to
+  remove one. The sync sets it, and restores it when the item is re-created.
+- **`_module.yml` in a module folder** holds that module's settings:
+  `require_sequential_progress: true` locks every item after an unmet requirement, and
+  `completion_requirements` gives files without frontmatter (PDFs) theirs.
+- **Only what is declared is sent.** A module or item that declares nothing keeps what
+  Canvas has, so requirements made by hand are never touched.
+- **`cqs relock MODULE`**: Canvas does not lock students out of what they already
+  unlocked when requirements are added later. The sync says so when it changes the
+  requirements of a published module, and this re-locks it.
+- `cqs check` warns about sequential order with no requirement to put in order, a
+  requirement Canvas does not offer for that kind of item, and a `_module.yml` or
+  `_modules.yml` in the wrong folder.
+
 ### Import keeps the Canvas editor's formatting
 
 - **Strike-through, underline, text and background colour, fonts and font sizes now

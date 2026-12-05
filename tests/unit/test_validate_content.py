@@ -724,3 +724,117 @@ class TestTableSettingsInTheCourse:
         self._course(tmp_path, '[tables]\nstyle = ["striped", "hover"]\n',
                      ":root { --table-stripe: #eef3f8; }\n.schema { --table-border: #999; }")
         assert not [r for r in validate_path(str(tmp_path)) if r.kind == "table styling"]
+
+
+# --- Module settings and completion requirements (#64) -------------------------
+
+def _course(tmp_path, files, modules=("Exam",)):
+    """An order-file course: _modules.yml listing ``modules``, plus ``files``."""
+    (tmp_path / "config.toml").write_text("course_id = 1\n", encoding="utf-8")
+    (tmp_path / "_modules.yml").write_text("".join(f"- {m}\n" for m in modules), encoding="utf-8")
+    for rel, text in files.items():
+        _write(tmp_path, rel, text)
+    return str(tmp_path)
+
+
+def _report_for(reports, name):
+    return [r for r in reports if os.path.basename(r.path) == name]
+
+
+_QUIZ = "---\ncanvas:\n  type: new_quiz\n  completion_requirement: must_submit\n---\n"
+_PAGE = "---\ntitle: Kvitto\ncanvas:\n  type: page\n---\n"
+
+
+class TestCompletionRequirement:
+
+    def test_valid_requirement_passes(self, tmp_path):
+        root = _course(tmp_path, {"Exam/quiz.qmd": _QUIZ})
+        report = validate_file(os.path.join(root, "Exam", "quiz.qmd"), root)
+        assert "completion_requirement" not in _messages(report)   # (it has no questions, which is another matter)
+
+    def test_invalid_value_is_an_error(self, tmp_path):
+        root = _course(tmp_path, {"Exam/p.qmd": "---\ncanvas:\n  type: page\n  completion_requirement: must_read\n---\n"})
+        report = validate_file(os.path.join(root, "Exam", "p.qmd"), root)
+        assert "completion_requirement" in _errors(report)
+
+    def test_type_canvas_does_not_offer_is_a_warning(self, tmp_path):
+        root = _course(tmp_path, {"Exam/p.qmd": "---\ncanvas:\n  type: page\n  completion_requirement: must_submit\n---\n"})
+        report = validate_file(os.path.join(root, "Exam", "p.qmd"), root)
+        assert report.errors == [] and "offers no 'must_submit' for a page" in _messages(report)
+
+    def test_subheader_cannot_have_one(self, tmp_path):
+        root = _course(tmp_path, {"Exam/h.qmd": "---\ncanvas:\n  type: subheader\n  completion_requirement: must_view\n---\n"})
+        report = validate_file(os.path.join(root, "Exam", "h.qmd"), root)
+        assert "unknown setting" in _messages(report)
+
+    def test_root_item_has_no_module_to_live_in(self, tmp_path):
+        root = _course(tmp_path, {"Start.qmd": "---\ncanvas:\n  type: page\n  completion_requirement: must_view\n---\n"},
+                       modules=("Start.qmd",))
+        report = validate_file(os.path.join(root, "Start.qmd"), root)
+        assert "outside any module" in _messages(report)
+
+    def test_none_is_accepted_anywhere(self, tmp_path):
+        root = _course(tmp_path, {"Exam/p.qmd": "---\ncanvas:\n  type: page\n  completion_requirement: none\n---\n"})
+        assert validate_file(os.path.join(root, "Exam", "p.qmd"), root).issues == []
+
+
+class TestModuleSettingsCheck:
+
+    def test_sequential_order_with_a_requirement_is_clean(self, tmp_path):
+        root = _course(tmp_path, {"Exam/_module.yml": "require_sequential_progress: true\n",
+                                  "Exam/quiz.qmd": _QUIZ, "Exam/kvitto.qmd": _PAGE})
+        assert _report_for(validate_path(root), "_module.yml") == []
+
+    def test_sequential_order_without_requirements_warns(self, tmp_path):
+        root = _course(tmp_path, {"Exam/_module.yml": "require_sequential_progress: true\n",
+                                  "Exam/kvitto.qmd": _PAGE})
+        report, = _report_for(validate_path(root), "_module.yml")
+        assert "nothing to put in order" in _messages(report)
+
+    def test_requirement_from_the_module_file_counts(self, tmp_path):
+        root = _course(tmp_path, {"Exam/_module.yml": "require_sequential_progress: true\n"
+                                                      "completion_requirements:\n  kvitto.qmd: must_view\n",
+                                  "Exam/kvitto.qmd": _PAGE})
+        assert _report_for(validate_path(root), "_module.yml") == []
+
+    def test_unknown_key_and_bad_value(self, tmp_path):
+        root = _course(tmp_path, {"Exam/_module.yml": "sequential: true\nrequire_sequential_progress: 1\n",
+                                  "Exam/quiz.qmd": _QUIZ})
+        report, = _report_for(validate_path(root), "_module.yml")
+        assert "'sequential' is not a module setting" in _messages(report)
+        assert "expected true/false" in _errors(report)
+
+    def test_names_a_file_not_in_the_module(self, tmp_path):
+        root = _course(tmp_path, {"Exam/_module.yml": "completion_requirements:\n  gone.pdf: must_view\n",
+                                  "Exam/quiz.qmd": _QUIZ})
+        report, = _report_for(validate_path(root), "_module.yml")
+        assert "'gone.pdf' is not an item of this module" in _messages(report)
+
+    def test_declared_twice(self, tmp_path):
+        root = _course(tmp_path, {"Exam/_module.yml": "completion_requirements:\n  quiz.qmd: must_view\n",
+                                  "Exam/quiz.qmd": _QUIZ})
+        report, = _report_for(validate_path(root), "_module.yml")
+        assert "which wins" in _messages(report)
+
+    def test_requirement_a_file_cannot_have(self, tmp_path):
+        root = _course(tmp_path, {"Exam/_module.yml": "completion_requirements:\n  plan.pdf: must_submit\n",
+                                  "Exam/_order.yml": "- plan.pdf\n", "Exam/plan.pdf": "%PDF"})
+        report, = _report_for(validate_path(root), "_module.yml")
+        assert "offers no 'must_submit' for a file" in _messages(report)
+
+    def test_module_file_at_the_root(self, tmp_path):
+        root = _course(tmp_path, {"_module.yml": "require_sequential_progress: true\n", "Exam/quiz.qmd": _QUIZ})
+        report, = _report_for(validate_path(root), "_module.yml")
+        assert "belongs inside a module folder" in _messages(report)
+
+    def test_module_list_inside_a_module_folder(self, tmp_path):
+        root = _course(tmp_path, {"Exam/_modules.yml": "require_sequential_progress: true\n",
+                                  "Exam/quiz.qmd": _QUIZ})
+        report, = _report_for(validate_path(root), "_modules.yml")
+        assert "only means something at the course root" in _messages(report)
+
+    def test_module_file_is_never_an_item(self, tmp_path):
+        root = _course(tmp_path, {"Exam/_module.yml": "require_sequential_progress: true\n",
+                                  "Exam/quiz.qmd": _QUIZ})
+        from handlers.course_layout import load_layout
+        assert load_layout(root).module("Exam").items == ["quiz.qmd"]

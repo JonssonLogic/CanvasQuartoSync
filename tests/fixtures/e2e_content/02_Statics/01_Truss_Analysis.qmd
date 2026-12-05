@@ -7,6 +7,7 @@ canvas:
   type: assignment
   published: true
   points: 20
+  completion_requirement: must_submit
   grading_type: points
   submission_types: [online_upload]
   allowed_extensions: [pdf, py, ipynb]

@@ -30,6 +30,10 @@ prints this prompt (with the course URL) at the end. Fixture =
 - [ ] Click a cross-link on the Welcome page (e.g. "Truss Analysis assignment")
       and confirm it lands on the correct Canvas item.
 - [ ] The Course PM front page renders as the course home page.
+- [ ] **Module requirements as a student** (#64): open Modules in *Student
+      View*. *Statics* says items must be completed in order, the items after
+      *Truss Analysis* show a lock, and *Truss Analysis* is marked "Submit". The
+      API reports the settings, but not what a student sees.
 
 > Calendar events are **not** created by the E2E run (it doesn't pass
 > `--sync-calendar`); only check the calendar if you ran a calendar sync.

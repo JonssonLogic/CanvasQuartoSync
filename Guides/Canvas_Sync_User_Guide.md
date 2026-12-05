@@ -12,6 +12,7 @@
   - [Usage](#usage)
 - [2. File Organization & Module Order](#2-file-organization--module-order)
   - [Order files](#order-files-_modulesyml-_orderyml)
+  - [Module settings and completion requirements](#module-settings-and-completion-requirements-_moduleyml)
   - [NN_ prefixes (older courses)](#nn_-prefixes-older-courses)
   - [Converting an NN_ course](#converting-an-nn_-course)
 - [3. Content Types & Metadata](#3-content-types--metadata)
@@ -349,6 +350,59 @@ them. Reading is tolerant: a duplicate line keeps its first position, an entry w
 is gone is skipped (with a warning from `cqs check`), and a file nobody listed is added
 at the end. If two people reorder the same module at the same time, one order wins and
 the Course Board shows it; drag to fix it.
+
+### Module settings and completion requirements (`_module.yml`)
+
+A Canvas module can make students work through it in order: each item gets a
+**completion requirement** (view it, submit it, score at least so much), and with
+**sequential order** on, every item after an unmet requirement stays locked. Both can be
+declared in the course folder, so a sync sets them and restores them, instead of being
+clicked together in Canvas after every sync.
+
+The module's own setting goes in a `_module.yml` inside the module folder:
+
+```yaml
+# Exam/_module.yml
+require_sequential_progress: true     # students complete the requirements in order
+completion_requirements:              # for items without frontmatter, such as PDFs
+  Formelsamling.pdf: must_view
+```
+
+An item with frontmatter declares its own requirement:
+
+```yaml
+canvas:
+  type: new_quiz
+  completion_requirement: must_submit
+```
+
+| Value of `completion_requirement` | The student must | Offered for |
+|---|---|---|
+| `must_view` | open the item | every item |
+| `must_mark_done` | press *Mark as done* | every item |
+| `must_contribute` | edit the page or post to it | pages |
+| `must_submit` | submit | assignments and quizzes |
+| `{min_score: 8}` | score at least 8 | assignments and quizzes |
+| `none` | nothing: removes a requirement set in Canvas | |
+
+*   **Only what is declared is sent.** A module without `_module.yml`, or an item without
+    `completion_requirement`, keeps whatever Canvas has. Requirements made by hand in
+    Canvas are therefore never touched, and `none` is how you remove one on purpose.
+*   **The item's frontmatter wins** over an entry for the same file in
+    `completion_requirements`, which is meant for files that have no frontmatter.
+*   **Text headers cannot have a requirement**, and a requirement on a file synced outside
+    any module has no effect.
+*   **Changing requirements on a published module.** Canvas does not lock students out of
+    what they have already unlocked when requirements are added later. The sync says so
+    when it changes the requirements of a published module, and `cqs relock "Exam"` (the
+    folder or the Canvas name) makes Canvas work out every student's progress again from
+    the current requirements. A module that is still unpublished needs no re-lock, since
+    no student has progress in it yet.
+*   **Teachers are never locked.** To see what a student sees, use *Student View* in
+    Canvas.
+*   `cqs check` warns when sequential order has nothing to put in order (no item declares
+    a requirement), when an entry in `completion_requirements` names a file that is not in
+    the module, and when a requirement is one Canvas does not offer for that kind of item.
 
 ### `NN_` prefixes (older courses)
 

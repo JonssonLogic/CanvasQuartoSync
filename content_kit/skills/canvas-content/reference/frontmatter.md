@@ -20,6 +20,28 @@ Putting `title:` at the top level of a quiz file does **not** work - it is ignor
 | `type` | string | - | Selects the handler. See the table in SKILL.md |
 | `published` | bool | `false` (subheaders: `true`) | Visible to students. Quizzes and pages default to unpublished |
 | `indent` | int | `0` | Indent level in the module list, `0`-`5` |
+| `completion_requirement` | string or `{min_score: N}` | - (Canvas keeps what it has) | What a student must do to complete the item: `must_view`, `must_mark_done`, `must_contribute` (pages), `must_submit` or `{min_score: N}` (assignments, quizzes), or `none` to remove one. Not on subheaders. See "Module settings" below |
+
+## Module settings (`_module.yml`)
+
+A module folder may hold `_module.yml` with settings for its Canvas module. It is not a
+content file and never syncs as an item. Only what a file declares is sent: a module
+without `_module.yml`, or an item without `completion_requirement`, keeps what Canvas has.
+
+```yaml
+require_sequential_progress: true
+completion_requirements:
+  Kursplan.pdf: must_view
+```
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `require_sequential_progress` | bool | - (Canvas keeps what it has) | Students must complete the requirements in order; every item after an unmet requirement is locked. Needs at least one item with a requirement |
+| `completion_requirements` | map | - | File name in this folder -> requirement, for items without frontmatter (PDFs, ZIPs). An item's own `completion_requirement` wins |
+
+When the sync changes the requirements of a **published** module, students who already
+got past them keep that access until the teacher runs `cqs relock "<module>"`. That is
+the teacher's call, like the sync itself: mention it, never run it.
 
 ## page
 
