@@ -311,6 +311,8 @@ Course/
 ├── Python Basics/          -> Module "Python basics and tools" (name set in _modules.yml)
 │   └── FirstProg.qmd       -> Assignment
 ├── Hidden.qmd              -> Page outside any module (listed in _modules.yml)
+├── Worked examples/        -> not a module: only files in it are listed
+│   └── Centroid.qmd        -> Page outside any module (listed with its folder)
 └── graphics/               -> not a module: not listed
 ```
 
@@ -320,6 +322,7 @@ Course/
 - Introduction
 - Python Basics: Python basics and tools    # folder: name in Canvas
 - Hidden.qmd                                # a file: synced outside any module
+- Worked examples/Centroid.qmd              # a file in a folder: outside any module too
 ```
 
 `Introduction/_order.yml`:
@@ -336,6 +339,12 @@ Course/
     order; content that is not listed follows, sorted by name. A new page therefore needs
     no bookkeeping: it appears at the end of its module.
 *   **Other files** (PDFs, notes, images) are synced only when `_order.yml` lists them.
+*   **Outside any module**: a file that `_modules.yml` lists is synced as a page,
+    assignment or quiz that belongs to no module. It may sit at the course root
+    (`Hidden.qmd`) or in a folder that is not a module (`Worked examples/Centroid.qmd`),
+    which keeps many such files out of the root. Only the files listed are synced, not
+    the rest of the folder. A file in a *module* folder cannot be listed this way:
+    `cqs check` reports it, and the file stays in its module.
 *   **Names starting with `_`** are kept out unless listed. Use them for drafts.
 *   **Titles** come from the frontmatter `title:`, or the filename. File and folder names
     are free: no prefix, and renaming a file never changes the order.

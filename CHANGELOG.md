@@ -17,6 +17,14 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 - **`new_tab` now reaches links that already exist**, when the file sets it. A link
   set to open in a new tab by hand in Canvas keeps that while the file says nothing.
 
+### Files outside modules may live in a folder (#71)
+
+- **`_modules.yml` can list a file with its folder**, `- Worked examples/Centroid.qmd`,
+  to sync it outside any module without moving it to the course root. Its links and its
+  sync record stay as they are. Only the listed files in the folder are synced.
+- `cqs check` reports a file listed this way that is in a module folder. It stays in its
+  module.
+
 ### New Quiz settings that never reached Canvas (#65)
 
 These were sent under names Canvas silently drops, or without the switch the API

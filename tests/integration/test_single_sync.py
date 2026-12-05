@@ -164,3 +164,35 @@ class TestSyncSingleFileValidation:
         assert result.success
         assert result.position is None
         course.create_module.assert_not_called()
+
+
+class TestRootItemInAFolder:
+    """A file listed in _modules.yml with its folder syncs outside any module (#71)."""
+
+    def test_synced_without_a_module(self, tmp_path):
+        sitting = tmp_path / "Tentamen 2027-01-15"
+        sitting.mkdir()
+        quiz = sitting / "tentaquiz.qmd"
+        quiz.write_text("---\ncanvas:\n  type: page\n---\n", encoding="utf-8")
+        (tmp_path / "_modules.yml").write_text('- "Tentamen 2027-01-15/tentaquiz.qmd"\n',
+                                               encoding="utf-8")
+        handler = _FakeHandler("tentaquiz.qmd", mod_item=None)
+        course = MagicMock()
+
+        result = sync_single_file(course, str(tmp_path), str(quiz), handlers=[handler])
+
+        assert result.success, result.message
+        assert handler.synced_with.module is None
+        course.create_module.assert_not_called()
+
+    def test_an_unlisted_neighbour_is_refused_with_the_hint(self, tmp_path):
+        sitting = tmp_path / "Tentamen 2027-01-15"
+        sitting.mkdir()
+        for name in ("tentaquiz.qmd", "kvitto.qmd"):
+            (sitting / name).write_text("---\ncanvas:\n  type: page\n---\n", encoding="utf-8")
+        (tmp_path / "_modules.yml").write_text('- "Tentamen 2027-01-15/tentaquiz.qmd"\n',
+                                               encoding="utf-8")
+        result = sync_single_file(MagicMock(), str(tmp_path), str(sitting / "kvitto.qmd"),
+                                  handlers=[_FakeHandler("kvitto.qmd", None)])
+        assert not result.success
+        assert "outside any module" in result.message
