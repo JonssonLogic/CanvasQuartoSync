@@ -287,22 +287,30 @@ class NewQuizHandler(BaseHandler):
             quiz_settings['calculator_type'] = canvas_meta['calculator_type']
 
         # --- quiz_settings.multiple_attempts (nested) ---
+        # A PATCH replaces this object whole, so it is always sent complete.
+        # Its values each need their switch: max_attempts is "only used if
+        # attempt_limit is true" (false = unlimited), and cooling_period_seconds
+        # only if cooling_period is true (#65).
         multiple_attempts = {}
 
         if 'allowed_attempts' in canvas_meta:
             attempts = canvas_meta['allowed_attempts']
             multiple_attempts['multiple_attempts_enabled'] = attempts != 1
-            if attempts > 1:
-                multiple_attempts['max_attempts'] = attempts
-            # Canvas requires score_to_keep when multiple attempts are enabled.
-            # Valid values (matching what Canvas GET returns): highest, latest,
-            # average, first.
             if attempts != 1:
+                multiple_attempts['attempt_limit'] = attempts > 1
+                if attempts > 1:
+                    multiple_attempts['max_attempts'] = attempts
+                # Canvas requires score_to_keep when multiple attempts are
+                # enabled. Valid values (matching what Canvas GET returns):
+                # highest, latest, average, first.
                 multiple_attempts['score_to_keep'] = canvas_meta.get(
                     'score_to_keep', 'highest')
 
         if 'cooling_period_seconds' in canvas_meta:
-            multiple_attempts['cooling_period_seconds'] = canvas_meta['cooling_period_seconds']
+            seconds = canvas_meta['cooling_period_seconds']
+            multiple_attempts['cooling_period'] = bool(seconds)
+            if seconds:
+                multiple_attempts['cooling_period_seconds'] = seconds
 
         if multiple_attempts:
             quiz_settings['multiple_attempts'] = multiple_attempts
@@ -318,8 +326,10 @@ class NewQuizHandler(BaseHandler):
                 'show_responses_at':        'show_item_responses_at',
                 'hide_responses_at':        'hide_item_responses_at',
                 'show_correctness':         'display_item_response_correctness',
-                'show_correctness_at':      'show_item_correctness_at',
-                'hide_correctness_at':      'hide_item_correctness_at',
+                'show_correctness_frequency': 'display_item_response_correctness_qualifier',
+                # Canvas silently drops show/hide_item_correctness_at (#65).
+                'show_correctness_at':      'show_item_response_correctness_at',
+                'hide_correctness_at':      'hide_item_response_correctness_at',
                 'show_correct_answers':     'display_item_correct_answer',
                 'show_feedback':            'display_item_feedback',
                 'show_points_awarded':      'display_points_awarded',

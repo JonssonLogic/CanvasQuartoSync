@@ -138,7 +138,7 @@ not the whole settings object, so the hand-made setting is not overwritten.
 | `shuffle_questions` | bool | `false` | Randomise question order |
 | `calculator_type` | string | `none` | `none`, `basic`, `scientific` |
 | `score_to_keep` | string | `highest` | `highest`, `latest`, `average`, `first`. Required by Canvas whenever multiple attempts are enabled |
-| `cooling_period_seconds` | int | unset | Enforced wait between attempts |
+| `cooling_period_seconds` | int | unset | Enforced wait between attempts. No effect unless `allowed_attempts` is more than 1 or `-1` |
 | `grading_type` | string | `points` | Same values as assignments. Leave at `points` unless you have a reason - it is what makes autograding work |
 | `omit_from_final_grade` | bool | `false` | Excluded from the final grade |
 | `hide_in_gradebook` | bool | `false` | Hidden from the gradebook. Canvas requires `omit_from_final_grade: true` **and** points to be 0 - which on a New Quiz includes every question needing `points_possible="0"`. See [gotchas](gotchas.md) |
@@ -156,6 +156,7 @@ Canvas shows everything regardless of the rest.
 | `show_responses_at` | ISO 8601 | Start showing responses at this time |
 | `hide_responses_at` | ISO 8601 | Stop showing responses at this time |
 | `show_correctness` | bool | Mark answers right/wrong |
+| `show_correctness_frequency` | string | `always`, `after_last_attempt`. Needs `show_correctness` |
 | `show_correctness_at` | ISO 8601 | Start showing correctness |
 | `hide_correctness_at` | ISO 8601 | Stop showing correctness |
 | `show_correct_answers` | bool | Reveal the correct answer |

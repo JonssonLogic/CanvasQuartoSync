@@ -17,7 +17,10 @@ prints this prompt (with the course URL) at the end. Fixture =
 - [ ] **New Quizzes** open and render in the New Quizzes UI:
       *Beam Bending Concepts*, *Beam Bending Calculations* (numeric + formula
       questions show their values/variables), *Section Properties (JSON)*.
-      The API can't verify the New Quizzes UI, so eyeball these.
+      The API can't verify the New Quizzes UI, so eyeball these. In *Section
+      Properties*, Settings shows **Allowed attempts: 2** and a 10-minute
+      waiting period between attempts (#65: Canvas stored the number before but
+      showed "Unlimited").
 - [ ] **Overall branding / layout** looks right (colours, headings, spacing) on
       the front page and a couple of content pages.
 - [ ] **Styled table** on *Stress, Strain & Material Behaviour* (Load Cases):

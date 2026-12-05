@@ -968,7 +968,7 @@ Settings shared by both formats and both engines (specified in `canvas` frontmat
 | `omit_from_final_grade` | Boolean | Do not count towards final grade. On Classic it needs `quiz_type: assignment` or `graded_survey` — other types never reach the gradebook |
 | `hide_in_gradebook` | Boolean | New Quizzes only — hide from gradebook (requires `omit_from_final_grade` and `points` must be 0 or unset). Not possible on Classic |
 | `score_to_keep` | String | New Quizzes only: `highest`, `latest`, `average`, `first` (default: `highest`) |
-| `cooling_period_seconds` | Integer | New Quizzes only: wait time (seconds) between attempts |
+| `cooling_period_seconds` | Integer | New Quizzes only: wait time (seconds) between attempts. Needs `allowed_attempts` more than 1, or `-1` |
 | `calculator_type` | String | New Quizzes only: `none`, `basic`, `scientific` |
 | `result_view` | Object | New Quizzes only: result/grade visibility settings (see below) |
 
@@ -989,6 +989,7 @@ Control what students see after submitting a New Quiz. These settings are nested
 | `show_responses_at` | ISO 8601 | Date to start showing responses |
 | `hide_responses_at` | ISO 8601 | Date to stop showing responses |
 | `show_correctness` | Boolean | Indicate correct/incorrect |
+| `show_correctness_frequency` | String | `always`, `after_last_attempt` (only after the student's last attempt) |
 | `show_correctness_at` | ISO 8601 | Date to start showing correctness |
 | `hide_correctness_at` | ISO 8601 | Date to stop showing correctness |
 | `show_correct_answers` | Boolean | Show the correct answer |

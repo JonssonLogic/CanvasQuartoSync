@@ -5,6 +5,23 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 
 ## Unreleased
 
+### New Quiz settings that never reached Canvas (#65)
+
+These were sent under names Canvas silently drops, or without the switch the API
+reference says they need. Re-sync a New Quiz that uses them to fix it in Canvas.
+
+- **`result_view.show_correctness_at` and `hide_correctness_at` now reach Canvas.** They
+  were sent under shorter names than Canvas uses and never set.
+- **`allowed_attempts: N` now limits a New Quiz to N attempts.** Such quizzes allowed
+  unlimited attempts: Canvas stored the number, but without its switch, `attempt_limit`,
+  which cqs never sent. Single-attempt quizzes were not affected. `allowed_attempts: -1`
+  now turns the limit off explicitly.
+- **`cooling_period_seconds` now sends its switch, `cooling_period: true`**, for the same
+  reason. `cqs check` warns when it is set on a quiz with a single attempt, where it does
+  nothing.
+- **New: `result_view.show_correctness_frequency`**: `always`, or `after_last_attempt` to
+  show right and wrong only after the student's last attempt. Needs `show_correctness`.
+
 ### Import keeps the Canvas editor's formatting
 
 - **Strike-through, underline, text and background colour, fonts and font sizes now

@@ -197,6 +197,26 @@ class TestFrontmatter:
                       ":::: {.question name=\"A\"}\nT\n\n- [x] Yes\n::::\n")
         assert "show_responses_frequency" in _errors(validate_file(path, str(tmp_path)))
 
+    @pytest.mark.parametrize("value,ok", [("after_last_attempt", True), ("always", True),
+                                          ("once_per_attempt", False)])
+    def test_correctness_frequency_values(self, tmp_path, value, ok):
+        path = _write(tmp_path, "01_Q.qmd",
+                      "---\ncanvas:\n  type: new_quiz\n  title: Q\n  result_view:\n"
+                      f"    show_correctness: true\n    show_correctness_frequency: {value}\n---\n"
+                      ":::: {.question name=\"A\"}\nT\n\n- [x] Yes\n::::\n")
+        report = validate_file(path, str(tmp_path))
+        assert ("show_correctness_frequency" in _messages(report)) is not ok
+
+    @pytest.mark.parametrize("attempts,warned", [(None, True), (1, True), (3, False), (-1, False)])
+    def test_cooling_period_needs_more_than_one_attempt(self, tmp_path, attempts, warned):
+        line = "" if attempts is None else f"  allowed_attempts: {attempts}\n"
+        path = _write(tmp_path, "01_Q.qmd",
+                      "---\ncanvas:\n  type: new_quiz\n  title: Q\n"
+                      f"{line}  cooling_period_seconds: 600\n---\n"
+                      ":::: {.question name=\"A\"}\nT\n\n- [x] Yes\n::::\n")
+        report = validate_file(path, str(tmp_path))
+        assert ("cooling_period_seconds has no effect" in _messages(report)) is warned
+
 
 # --- Quizzes ----------------------------------------------------------------
 

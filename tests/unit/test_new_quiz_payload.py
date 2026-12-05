@@ -39,11 +39,14 @@ class TestAllowedAttempts:
         payload = handler._build_quiz_payload("Q", False, {'allowed_attempts': 1})
         assert _ma(payload)['multiple_attempts_enabled'] is False
         assert 'max_attempts' not in _ma(payload)
+        assert 'attempt_limit' not in _ma(payload)
         assert 'score_to_keep' not in _ma(payload)
 
     def test_unlimited_attempts(self):
         payload = handler._build_quiz_payload("Q", False, {'allowed_attempts': -1})
         assert _ma(payload)['multiple_attempts_enabled'] is True
+        # attempt_limit false is what makes the attempts unlimited (#65).
+        assert _ma(payload)['attempt_limit'] is False
         assert 'max_attempts' not in _ma(payload)
         assert _ma(payload)['score_to_keep'] == 'highest'
 
@@ -55,6 +58,8 @@ class TestAllowedAttempts:
     def test_finite_multiple_attempts(self):
         payload = handler._build_quiz_payload("Q", False, {'allowed_attempts': 3})
         assert _ma(payload)['multiple_attempts_enabled'] is True
+        # max_attempts is only used if attempt_limit is true (#65).
+        assert _ma(payload)['attempt_limit'] is True
         assert _ma(payload)['max_attempts'] == 3
         assert _ma(payload)['score_to_keep'] == 'highest'
 
@@ -212,8 +217,18 @@ class TestNewQuizOnlySettings:
         assert 'score_to_keep' not in _ma(payload)
 
     def test_cooling_period_seconds(self):
-        payload = handler._build_quiz_payload("Q", False, {'cooling_period_seconds': 300})
+        payload = handler._build_quiz_payload("Q", False, {
+            'allowed_attempts': 3, 'cooling_period_seconds': 300})
+        # The seconds are only used if cooling_period is true (#65).
+        assert _ma(payload)['cooling_period'] is True
         assert _ma(payload)['cooling_period_seconds'] == 300
+        assert _ma(payload)['max_attempts'] == 3
+
+    def test_zero_cooling_period_turns_it_off(self):
+        payload = handler._build_quiz_payload("Q", False, {
+            'allowed_attempts': -1, 'cooling_period_seconds': 0})
+        assert _ma(payload)['cooling_period'] is False
+        assert 'cooling_period_seconds' not in _ma(payload)
 
     def test_calculator_type(self):
         payload = handler._build_quiz_payload("Q", False, {'calculator_type': 'scientific'})
@@ -301,6 +316,14 @@ class TestResultViewSettings:
             'result_view': {'show_responses_frequency': 'after_last_attempt'}})
         assert _rv(payload)['display_item_response_qualifier'] == 'after_last_attempt'
 
+    def test_correctness_frequency(self):
+        payload = handler._build_quiz_payload("Q", False, {
+            'result_view': {'show_correctness': True,
+                            'show_correctness_frequency': 'after_last_attempt'}})
+        rv = _rv(payload)
+        assert rv['display_item_response_correctness'] is True
+        assert rv['display_item_response_correctness_qualifier'] == 'after_last_attempt'
+
     def test_date_fields(self):
         meta = {'result_view': {
             'show_responses_at': '2025-06-01T00:00:00Z',
@@ -311,8 +334,11 @@ class TestResultViewSettings:
         rv = _rv(handler._build_quiz_payload("Q", False, meta))
         assert rv['show_item_responses_at'] == '2025-06-01T00:00:00Z'
         assert rv['hide_item_responses_at'] == '2025-06-15T23:59:00Z'
-        assert rv['show_item_correctness_at'] == '2025-06-01T00:00:00Z'
-        assert rv['hide_item_correctness_at'] == '2025-06-15T23:59:00Z'
+        # Canvas silently drops show/hide_item_correctness_at (#65).
+        assert rv['show_item_response_correctness_at'] == '2025-06-01T00:00:00Z'
+        assert rv['hide_item_response_correctness_at'] == '2025-06-15T23:59:00Z'
+        assert 'show_item_correctness_at' not in rv
+        assert 'hide_item_correctness_at' not in rv
 
     def test_partial_settings_only_specified_keys(self):
         """Only keys present in YAML appear in the API payload."""
