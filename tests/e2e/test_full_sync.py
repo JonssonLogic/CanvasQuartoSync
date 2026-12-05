@@ -23,6 +23,8 @@ themed course (MECH201, Mechanics of Materials) that exercises:
 
 import pytest
 
+from tests.e2e.canvas_helpers import new_quiz_settings
+
 pytestmark = pytest.mark.canvas
 
 
@@ -282,6 +284,12 @@ class TestClassicQuizzes:
 # ---------------------------------------------------------------------------
 # New Quizzes (assignment-backed)
 # ---------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def quiz_settings(canvas_course, e2e_credentials):
+    """Look up a New Quiz's ``quiz_settings`` by title."""
+    return lambda title: new_quiz_settings(canvas_course, e2e_credentials, title)
+
+
 class TestNewQuizzes:
 
     def test_concept_quiz_exists(self, canvas_course):
@@ -313,6 +321,33 @@ class TestNewQuizzes:
     def test_json_new_quiz_exists(self, canvas_course):
         a = _find(canvas_course.get_assignments(), lambda x: "Section Properties" in (x.name or ""))
         assert a is not None, "New Quiz 'Section Properties (JSON New Quiz)' not found"
+
+    # #65: each value needs its switch, and the correctness dates their full
+    # names; Canvas silently drops what it does not recognise.
+    def test_unlimited_attempts_turn_the_limit_off(self, quiz_settings):
+        attempts = quiz_settings("Beam Bending Concepts").get("multiple_attempts") or {}
+        assert attempts.get("multiple_attempts_enabled") is True
+        assert attempts.get("attempt_limit") is False
+
+    def test_attempt_limit_is_switched_on(self, quiz_settings):
+        attempts = quiz_settings("Section Properties").get("multiple_attempts") or {}
+        assert attempts.get("attempt_limit") is True
+        assert attempts.get("max_attempts") == 2
+
+    def test_cooling_period_is_switched_on(self, quiz_settings):
+        attempts = quiz_settings("Section Properties").get("multiple_attempts") or {}
+        assert attempts.get("cooling_period") is True
+        assert attempts.get("cooling_period_seconds") == 600
+
+    def test_correctness_frequency_reaches_canvas(self, quiz_settings):
+        view = quiz_settings("Section Properties").get("result_view_settings") or {}
+        assert view.get("display_item_response_correctness_qualifier") == "after_last_attempt"
+
+    def test_correctness_dates_reach_canvas(self, quiz_settings):
+        """Course-local December times: CET, +01:00."""
+        view = quiz_settings("Section Properties").get("result_view_settings") or {}
+        assert _utc(view.get("show_item_response_correctness_at")) == "2026-12-01T07:00:00Z"
+        assert _utc(view.get("hide_item_response_correctness_at")) == "2026-12-31T22:59:00Z"
 
     def test_self_check_hidden_from_gradebook(self, canvas_course):
         """0-point New Quiz: Canvas accepts hiding its backing assignment."""

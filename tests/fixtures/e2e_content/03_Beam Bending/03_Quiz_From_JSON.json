@@ -7,9 +7,13 @@
         "shuffle_answers": true,
         "allowed_attempts": 2,
         "score_to_keep": "latest",
+        "cooling_period_seconds": 600,
         "result_view": {
             "restricted": true,
             "show_correctness": true,
+            "show_correctness_frequency": "after_last_attempt",
+            "show_correctness_at": "2026-12-01T08:00:00",
+            "hide_correctness_at": "2026-12-31T23:59:00",
             "show_correct_answers": false
         }
     },

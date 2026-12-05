@@ -175,3 +175,16 @@ def run_sync(content_root, course_id, api_url, api_token, *extra_args, timeout=9
     return subprocess.run(
         cmd, capture_output=True, text=True, env=env, cwd=PROJECT_ROOT, timeout=timeout
     )
+
+
+def new_quiz_settings(course, credentials, title):
+    """A New Quiz's ``quiz_settings`` as the New Quizzes API returns them.
+
+    The core API's assignment does not carry these; only the New Quizzes
+    endpoint shows what Canvas kept of the payload (#65).
+    """
+    from handlers.new_quiz_api import NewQuizAPIClient
+    quiz = next((a for a in course.get_assignments() if title in (a.name or "")), None)
+    assert quiz is not None, f"New Quiz '{title}' not found"
+    client = NewQuizAPIClient(credentials["api_url"], credentials["api_token"])
+    return client.get_quiz(credentials["course_id"], quiz.id).get("quiz_settings") or {}

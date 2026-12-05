@@ -95,6 +95,7 @@ RESULT_VIEW_KEYS = {
     "show_responses_at": Key("date"),
     "hide_responses_at": Key("date"),
     "show_correctness": Key("bool"),
+    "show_correctness_frequency": Key("str", ("always", "after_last_attempt")),
     "show_correctness_at": Key("date"),
     "hide_correctness_at": Key("date"),
     "show_correct_answers": Key("bool"),
@@ -909,6 +910,12 @@ def validate_file(file_path, content_root=None, handlers=None):
         _check_requirement(report, file_path, content_root, canvas_meta)
         if canvas_meta.get("cant_go_back") and not canvas_meta.get("one_question_at_a_time"):
             report.warn("cant_go_back has no effect without one_question_at_a_time: true.")
+        if (report.kind == "new_quiz" and canvas_meta.get("cooling_period_seconds")
+                and canvas_meta.get("allowed_attempts", 1) == 1):
+            report.warn(
+                "cooling_period_seconds has no effect with a single attempt - set "
+                "allowed_attempts to more than 1, or -1 for unlimited."
+            )
         # Parse with the helper the sync uses. A wrong type (e.g. a number) was
         # already reported by _check_keys; None is not, and the sync rejects it.
         ip_filter = canvas_meta.get("ip_filter")

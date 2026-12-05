@@ -45,7 +45,8 @@ _HUMAN_CHECKS = [
     "Course PM (PDF) opens and looks correct (LaTeX, math, tables)",
     "New Quizzes render in the New Quizzes UI (Beam Bending Concepts / "
     "Calculations / Section Properties / Self-Check); numeric & formula "
-    "questions show values",
+    "questions show values; Section Properties > Settings: Allowed attempts 2, "
+    "10-minute waiting period",
     "Overall branding / layout looks right",
     "Styled table (Stress, Strain & Material Behaviour > Load Cases): stripes "
     "on rows 1 and 3, grey cell lines, dark blue header (no hover highlight: expected)",
