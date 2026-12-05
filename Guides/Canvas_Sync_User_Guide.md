@@ -472,9 +472,12 @@ exam:
 6.  **Afterwards: `cqs exam close`**, once the quiz's `lock_at` has passed. In Canvas it
     deletes the module and the two pages; the quiz stays, outside any module, with every
     attempt, log and grade. Locally, `_modules.yml` lists the quiz alone
-    (`- Tentamen 2027-01-15/tentaquiz.qmd`), so it stays synced: release the results
-    through its `result_view` and a sync. The folder stays as the record of the sitting.
-    `--dry-run` shows all of this first, and the command asks before deleting.
+    (`- Tentamen 2027-01-15/tentaquiz.qmd`), so it stays synced. The folder stays as the
+    record of the sitting. `--dry-run` shows all of this first, and the command asks
+    before deleting.
+    **Then check every attempt's log** (the quiz's *Moderate* page, *View log*) before
+    releasing the results through its `result_view` and a sync. See below: the log is how
+    an attempt made outside SEB is found.
 7.  **Re-exam:** step 1 with `--from`. Remove the link to the old `.seb`; `cqs check` points
     it out.
 
@@ -498,8 +501,28 @@ login_hosts = ["login.microsoftonline.com", "login.microsoft.com"]   # the insti
 hosts are always let through. To find yours, open the course in a private browser window
 and watch the address bar while signing in.
 
-**What SEB cannot do with Canvas:** Canvas does not check SEB's Config Key or Browser Exam
-Key. A student who writes a freer `.seb` file of their own is not stopped by Canvas.
+**What SEB cannot do with Canvas.** Canvas never checks that the quiz is taken in SEB.
+On exam day the module is published, sequential order locks only the receipt page, and a
+student in the exam room (inside the IP filter) can open the quiz in an ordinary browser
+and take it there. Canvas does not check SEB's Config Key or Browser Exam Key either, so a
+student who writes a freer `.seb` file of their own is not stopped. Making this
+impossible would take an exam system that checks SEB's keys on its server, which Canvas
+does not.
+
+The setup makes such an attempt **visible** instead:
+
+*   **The attempt's log.** New Quizzes logs every session of an attempt with its browser.
+    A session in another browser than SEB means the quiz was opened outside SEB, and a
+    second session means SEB was left, which needs a restart noted by the supervisor at the
+    same time. **This only protects the exam if the teacher checks every attempt's log
+    afterwards**, before releasing the results. `cqs exam close` reminds you. Save the logs
+    you follow up, as PDF or screenshot: they cannot be exported, and Canvas keeps them only
+    for a while. Check in the dry run what the log shows for SEB, so you know what to look
+    for.
+*   **The supervisor's rounds.** SEB runs full screen with its own taskbar; an ordinary
+    browser shows the Windows taskbar and Start button.
+*   **The exit check.** The receipt page opens after submitting in any browser, so the
+    supervisor also checks that SEB's taskbar is on the screen that shows it.
 
 ### `NN_` prefixes (older courses)
 

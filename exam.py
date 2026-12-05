@@ -576,8 +576,13 @@ def cmd_close(args):
         forget_synced_file(root, sitting.rel(name))
     _drop_requirement(sitting.file(quiz))
     _mark_closed(os.path.join(sitting.path, MODULE_SETTINGS_FILE))
-    print(f'\n"{sitting.dir}" is closed. Release the results through the quiz\'s result_view and '
-          "a sync, when everyone is done.")
+    print(f'\n"{sitting.dir}" is closed.')
+    print("\nBefore releasing the results, open every attempt's log in Canvas (the quiz's "
+          "Moderate page, View log).\nCanvas does not check that the quiz was taken in SEB: a "
+          "session in another browser than SEB\nmeans it was opened outside it, and a second "
+          "session needs a restart noted by the supervisor at\nthe same time. Save the logs you "
+          "follow up (PDF or screenshot): Canvas keeps them only for a while.")
+    print("\nThen release the results through the quiz's result_view and a sync.")
     if os.path.isfile(sitting.seb_path) and _links_seb(root, sitting):
         print(f"Remove the link to {sitting.rel(sitting.exam.seb_file)} from the course pages, so "
               "no student starts SEB with it again; cqs check points it out.")

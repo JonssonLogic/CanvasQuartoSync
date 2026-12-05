@@ -27,7 +27,9 @@ user guide, "Exam sittings under Safe Exam Browser".
 - **`cqs exam open`** publishes the sitting on exam day. **`cqs exam close`**, afterwards,
   deletes its module and pages in Canvas and keeps the quiz, with every attempt and
   grade, outside any module. The quiz stays sync-managed, so results are released with a
-  sync. `--dry-run` shows what it would do.
+  sync. `--dry-run` shows what it would do. It ends by reminding the teacher to check
+  every attempt's log first: Canvas does not check that the quiz was taken in SEB, and
+  the log's browser per session is how an attempt outside SEB is found.
 - **`cqs check`** checks every sitting: its order, the quiz's settings, `seb:quit` on the
   receipt page only, and that the `.seb` file lets the current quiz through. It warns
   about links to a closed sitting's `.seb`.
