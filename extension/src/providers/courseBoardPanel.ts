@@ -47,6 +47,8 @@ interface ModuleItem {
   last_synced_at?: string;
   // true drifted, false checked and clean, null/undefined not checked.
   canvas_drift?: boolean | null;
+  // Subheaders and external links: how Canvas differs from the file (#46).
+  drift_detail?: string;
   local_only?: boolean;
   // No Canvas connection: only the local side is known.
   offline?: boolean;
@@ -856,7 +858,9 @@ function syncStatus(item: ModuleItem): { cls: string; text: string; title: strin
     return {
       cls: 'canvas-newer',
       text: 'Canvas newer',
-      title: 'Canvas content differs from what was last synced. Syncing overwrites it.',
+      title: item.drift_detail
+        ? 'Changed in Canvas since the last sync: ' + item.drift_detail + '. Syncing puts the file\'s version back.'
+        : 'Canvas content differs from what was last synced. Syncing overwrites it.',
     };
   }
 
@@ -1229,7 +1233,9 @@ function renderBody(data: StructureData): string {
         }
         // Only offered where Canvas is known to differ. Everywhere else it
         // would spend a Canvas round trip to say "nothing changed".
-        if (hasLocal && (status.cls === 'canvas-newer' || status.cls === 'check-canvas')) {
+        // Subheaders and links have no content to diff; their tooltip names the difference.
+        const moduleOnly = item.type === 'SubHeader' || item.type === 'ExternalUrl';
+        if (hasLocal && !moduleOnly && (status.cls === 'canvas-newer' || status.cls === 'check-canvas')) {
           h += '<button class="action-btn diff-btn" onclick="event.stopPropagation();doDiff(\''
             + safePath.replace(/'/g, "\\'") + '\')" title="Show what changed in Canvas, side by side with your local file">Diff</button>';
         }

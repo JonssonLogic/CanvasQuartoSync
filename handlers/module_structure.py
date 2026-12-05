@@ -176,6 +176,47 @@ def _interleave(local, canvas, match_of, key=id):
     return out
 
 
+# Module items that exist only in a module: no page, assignment or file behind them.
+MODULE_ONLY_TYPES = ('SubHeader', 'ExternalUrl')
+
+
+def module_only_drift(item, abs_path):
+    """How a subheader or external link in Canvas differs from its file.
+
+    A list of differences, empty when they agree, or None when the file cannot
+    be read. Published is left out: the board shows it on its own, and Refresh
+    copies Canvas's state into the file. ``new_tab`` counts only when the file
+    sets it, as the sync only enforces it then.
+    """
+    from handlers.base_handler import same_external_url
+    try:
+        if item.type == 'SubHeader':
+            from handlers.subheader_handler import subheader_fields
+            want = subheader_fields(abs_path)
+        else:
+            from handlers.external_link_handler import external_link_fields
+            want = external_link_fields(abs_path)
+    except Exception:
+        return None
+    differences = []
+    canvas_title = getattr(item, 'title', '')
+    if canvas_title != want['title']:
+        differences.append(f'title in Canvas is "{canvas_title}", the file says "{want["title"]}"')
+    try:
+        want_indent = max(0, min(5, int(want.get('indent') or 0)))
+    except (TypeError, ValueError):
+        want_indent = 0
+    if int(getattr(item, 'indent', 0) or 0) != want_indent:
+        differences.append(f'indent in Canvas is {getattr(item, "indent", 0)}, the file says {want_indent}')
+    if item.type == 'ExternalUrl':
+        if want.get('url') and not same_external_url(getattr(item, 'external_url', None), want['url']):
+            differences.append(f'URL in Canvas is {getattr(item, "external_url", "")}, the file says {want["url"]}')
+        if want.get('new_tab') is not None and bool(getattr(item, 'new_tab', False)) != want['new_tab']:
+            differences.append('opens in a new tab in Canvas' if getattr(item, 'new_tab', False)
+                               else 'does not open in a new tab in Canvas')
+    return differences
+
+
 def fetch_module_structure(course, content_root: str,
                           with_drift: bool = False, problems=None) -> dict:
     """Fetch Canvas module structure and match against local files.
@@ -211,6 +252,10 @@ def fetch_module_structure(course, content_root: str,
     id_to_local = {}
     path_to_last_synced = {}
     pdf_owner = {}      # str(Canvas file id) -> the study guide that renders it
+    # Subheaders and external links are recorded by module item id (#46), a
+    # number from another table than page/assignment ids: kept apart, so one
+    # can never be taken for the other.
+    module_item_to_local = {}
 
     def _still_on_disk(rel: str) -> bool:
         return os.path.isfile(os.path.join(content_root, rel.replace('/', os.sep)))
@@ -239,6 +284,8 @@ def fetch_module_structure(course, content_root: str,
                     _claim(int(canvas_id), rel_path)
                 except (ValueError, TypeError):
                     pass
+            if entry.get('module_item_id') is not None:
+                module_item_to_local[str(entry['module_item_id'])] = rel_path
             # A study guide's PDF is rendered from the guide, so its Canvas
             # file belongs to the guide's source, not to a path of its own.
             if entry.get('pdf_file_id') is not None:
@@ -352,6 +399,11 @@ def fetch_module_structure(course, content_root: str,
 
     def _id_match(item):
         """The local file for an item, from the sync map alone. No guessing."""
+        if item.type in MODULE_ONLY_TYPES:
+            # No content id of their own: only their recorded module item id
+            # says which file they are. Looking their id up among content ids
+            # could hit an unrelated page or assignment.
+            return module_item_to_local.get(str(getattr(item, 'id', '')))
         item_id = (getattr(item, 'content_id', None)
                    or getattr(item, 'page_url', None)
                    or getattr(item, 'id', None))
@@ -460,6 +512,15 @@ def fetch_module_structure(course, content_root: str,
         external_url = getattr(item, 'external_url', None)
         if external_url:
             row['external_url'] = external_url
+        if item_type in MODULE_ONLY_TYPES and local_path and row['local_changed'] is False:
+            # The file is as it was synced, so Canvas should say what it says.
+            # These items have nothing but these fields, all already fetched,
+            # so this is a full drift check at no cost (#46).
+            differences = module_only_drift(item, os.path.join(content_root, local_path.replace('/', os.sep)))
+            if differences is not None:
+                row['canvas_drift'] = bool(differences)
+                if differences:
+                    row['drift_detail'] = '; '.join(differences)
         return row
 
     def _module_rows(module, items, lm):

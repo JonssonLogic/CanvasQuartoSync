@@ -369,6 +369,48 @@ class TestNewQuizzes:
 
 
 # ---------------------------------------------------------------------------
+# Subheaders and external links: a sync record, so the board knows them (#46)
+# ---------------------------------------------------------------------------
+_MODULE_ONLY_FILES = {
+    "01_Introduction/03_Reference_Material.qmd": "SubHeader",
+    "01_Introduction/04_Engineering_Toolbox.qmd": "ExternalUrl",
+    "01_Introduction/05_NPTEL_Lectures.qmd": "ExternalUrl",
+}
+
+
+class TestModuleOnlyRecords:
+
+    @pytest.fixture(scope="class")
+    def records(self):
+        from handlers.content_utils import load_sync_map
+        from tests.e2e.conftest import E2E_CONTENT_DIR
+        sync_map = load_sync_map(E2E_CONTENT_DIR)
+        return {rel: sync_map.get(rel) for rel in _MODULE_ONLY_FILES}
+
+    def test_each_is_recorded_by_its_module_item_id(self, records, synced_modules):
+        items = {i.id: i for i in synced_modules["Introduction"].get_module_items()}
+        for rel, kind in _MODULE_ONLY_FILES.items():
+            entry = records[rel]
+            assert isinstance(entry, dict), f"{rel} has no sync record"
+            assert "id" not in entry, f"{rel}: a module item id must not be stored as 'id'"
+            item = items.get(entry.get("module_item_id"))
+            assert item is not None and item.type == kind, f"{rel}: recorded id is not its {kind}"
+
+    def test_the_board_shows_them_synced_and_unchanged(self, canvas_course):
+        """Not "Unknown": a sync time, no local change, and Canvas agrees."""
+        from handlers.module_structure import fetch_module_structure
+        from tests.e2e.conftest import E2E_CONTENT_DIR
+        out = fetch_module_structure(canvas_course, E2E_CONTENT_DIR)
+        rows = {r.get("local_path"): r for m in out["modules"] for r in m.get("items", [])}
+        for rel in _MODULE_ONLY_FILES:
+            row = rows.get(rel)
+            assert row is not None, f"{rel} has no board row"
+            assert row["last_synced_at"], rel
+            assert row["local_changed"] is False, rel
+            assert row["canvas_drift"] is False, (rel, row.get("drift_detail"))
+
+
+# ---------------------------------------------------------------------------
 # Module items: counts, types, indent, ordering
 # ---------------------------------------------------------------------------
 class TestModuleItems:

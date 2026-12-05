@@ -5,6 +5,18 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 
 ## Unreleased
 
+### Subheaders and external links have a sync status (#46)
+
+- **The Course Board shows them as "In sync", "Local newer" or "Canvas newer"**, not
+  "Unknown". The sync now records them in the sync map. Their only content is the
+  title, indent, URL and new-tab setting, so the board compares all of it with Canvas
+  for free: a subheader renamed in Canvas shows "Canvas newer", and the tooltip says
+  what differs.
+- **Renaming a subheader, or giving a link a new URL, updates the item in Canvas.** It
+  used to add a second item next to the old one.
+- **`new_tab` now reaches links that already exist**, when the file sets it. A link
+  set to open in a new tab by hand in Canvas keeps that while the file says nothing.
+
 ### New Quiz settings that never reached Canvas (#65)
 
 These were sent under names Canvas silently drops, or without the switch the API

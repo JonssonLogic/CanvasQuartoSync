@@ -88,6 +88,9 @@ is recorded without re-rendering. Otherwise the file renders once.
 }
 ```
 
+Subheaders and external links exist only as module items, so their entries hold
+`module_item_id` and `canvas_kind` (`subheader` or `external_url`) instead of `id`.
+
 `canvas_settings_hash` is added for assignments. The map is written sorted, UTF-8
 and with LF line endings, so diffs are stable and readable. It changes only when
 something is actually published, not on every sync.
