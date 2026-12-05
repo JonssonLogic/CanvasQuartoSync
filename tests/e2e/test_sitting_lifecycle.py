@@ -30,13 +30,18 @@ QUESTION = (':::: {.question name="Addition" points_possible="1"}\n\nWhat is 1 +
 
 
 def _exam(root, *argv):
+    """Run cqs exam; ``(exit code, what it printed)``, so a failing step can say why."""
+    import contextlib
+    import io
     import exam
-    saved = sys.argv
+    saved, out = sys.argv, io.StringIO()
     sys.argv = ["cqs exam", str(root), *argv]
     try:
-        return exam.main()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = exam.main()
     finally:
         sys.argv = saved
+    return rc, out.getvalue()
 
 
 def _module(course):
@@ -76,8 +81,11 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
     os.environ["CANVAS_API_TOKEN"] = creds["api_token"]
     state, page_ids = {}, []
     try:
-        assert _exam(root, "new", NAME, "--date", DATE, "--start", "08:00", "--end", "12:00") == 0
+        rc, out = _exam(root, "new", NAME, "--date", DATE, "--start", "08:00", "--end", "12:00")
+        assert rc == 0, out
         d = root / SITTING
+        # Text mode, as a teacher's tool would append: on Windows the question ends in
+        # CRLF while cqs exam new wrote LF. Open and close must cope with the mix.
         with open(d / "tentaquiz.qmd", "a", encoding="utf-8") as f:
             f.write("\n" + QUESTION)
         state["token"] = find_sittings(str(root))[0].exam.quit_token
@@ -98,17 +106,17 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
             "start": canvas_course.get_page(ids["seb_start.qmd"]),
         }
 
-        state["seb_rc"] = _exam(root, "seb", "--no-password")
+        state["seb_rc"], state["seb_out"] = _exam(root, "seb", "--no-password")
         seb_path = d / "MECH201-E2E-Tentamen-2026-01-15.seb"
         state["seb"] = plistlib.loads(seb_path.read_bytes()) if seb_path.exists() else None
         state["check_after_seb"] = course_sitting_problems(
             str(root), load_layout(str(root)), load_sync_map(str(root)))
 
-        state["open_rc"] = _exam(root, "open")
+        state["open_rc"], state["open_out"] = _exam(root, "open")
         module = _module(canvas_course)
         state["opened"] = {"module": module, "items": list(module.get_module_items()) if module else []}
 
-        state["close_rc"] = _exam(root, "close", "--yes")
+        state["close_rc"], state["close_out"] = _exam(root, "close", "--yes")
         gone = {}
         for name in ("seb_start.qmd", "kvitto.qmd"):
             try:
@@ -175,7 +183,7 @@ class TestNewAndSync:
 class TestSebFile:
 
     def test_written(self, lifecycle):
-        assert lifecycle["seb_rc"] == 0 and lifecycle["seb"] is not None
+        assert lifecycle["seb_rc"] == 0 and lifecycle["seb"] is not None, lifecycle["seb_out"]
 
     def test_starts_at_the_start_page(self, lifecycle):
         start = lifecycle["synced"]["start"]
@@ -202,7 +210,7 @@ class TestOpen:
 
     def test_published(self, lifecycle):
         o = lifecycle["opened"]
-        assert lifecycle["open_rc"] == 0
+        assert lifecycle["open_rc"] == 0, lifecycle["open_out"]
         assert o["module"].published is True
         assert all(i.published for i in o["items"])
 
@@ -211,7 +219,7 @@ class TestClose:
 
     def test_the_module_and_pages_are_gone(self, lifecycle):
         c = lifecycle["closed"]
-        assert lifecycle["close_rc"] == 0
+        assert lifecycle["close_rc"] == 0, lifecycle["close_out"]
         assert c["module"] is None
         assert c["pages_gone"] == {"seb_start.qmd": True, "kvitto.qmd": True}
 
@@ -225,8 +233,9 @@ class TestClose:
 
     def test_a_later_sync_keeps_the_same_quiz_outside_the_modules(self, lifecycle):
         r = lifecycle["resynced"]
-        assert len(r["quizzes"]) == 1 and r["quizzes"][0].id == lifecycle["ids"]["tentaquiz.qmd"]
-        assert r["id"] == lifecycle["ids"]["tentaquiz.qmd"]
+        quiz_id = str(lifecycle["ids"]["tentaquiz.qmd"])       # the sync map holds it as text
+        assert len(r["quizzes"]) == 1 and str(r["quizzes"][0].id) == quiz_id
+        assert str(r["id"]) == quiz_id
         assert r["in_modules"] == []
 
     def test_cqs_check_has_no_errors(self, lifecycle):

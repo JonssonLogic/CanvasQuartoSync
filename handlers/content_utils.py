@@ -990,6 +990,27 @@ def prune_orphaned_assets(course):
         logger.info("  [green]Cleanup complete.[/green] No unused files found.")
 
 
+def read_lines(path):
+    """A text file's lines without their endings, and the ending to write them back with.
+
+    For edits that change one line and keep the rest as written. A file need
+    not use one line ending throughout: a question appended on Windows brings
+    CRLF into a file written with LF. So lines are split at either ending, and
+    ``write_lines`` writes them all back with the ending of the first line.
+    """
+    with open(path, 'r', encoding='utf-8', newline='') as f:
+        text = f.read()
+    first = text.find('\n')
+    nl = '\r\n' if first > 0 and text[first - 1] == '\r' else '\n'
+    return text.replace('\r\n', '\n').split('\n'), nl
+
+
+def write_lines(path, lines, nl):
+    """Write lines from ``read_lines`` back, each ending in ``nl``."""
+    with open(path, 'w', encoding='utf-8', newline='') as f:
+        f.write(nl.join(lines))
+
+
 def write_published(file_path, published, keys=('canvas', 'published')):
     """Write a published state into a content file, so the next sync agrees.
 
@@ -1024,10 +1045,7 @@ def write_published(file_path, published, keys=('canvas', 'published')):
     if not file_path.lower().endswith('.qmd'):
         return f'{os.path.basename(file_path)} has no frontmatter to hold the published state'
 
-    with open(file_path, 'r', encoding='utf-8', newline='') as f:
-        text = f.read()
-    nl = '\r\n' if '\r\n' in text else '\n'
-    lines = text.split(nl)
+    lines, nl = read_lines(file_path)
 
     if not lines or lines[0].strip() != '---':
         # No frontmatter yet: give it one holding just this value.
@@ -1094,8 +1112,7 @@ def write_published(file_path, published, keys=('canvas', 'published')):
             start, stop = found + 1, child_stop
             indent = child_indent if child_indent is not None else indent + 2
 
-    with open(file_path, 'w', encoding='utf-8', newline='') as f:
-        f.write(nl.join(lines))
+    write_lines(file_path, lines, nl)
     return None
 
 

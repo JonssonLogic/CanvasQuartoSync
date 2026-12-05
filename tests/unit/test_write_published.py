@@ -63,6 +63,17 @@ def test_keeps_crlf(tmp_path):
     assert p.read_bytes() == b'---\r\ncanvas:\r\n  published: true\r\n---\r\nBody\r\n'
 
 
+def test_mixed_line_endings_edit_the_frontmatter(tmp_path):
+    """A question appended on Windows brings CRLF into a file written with LF. The value
+    must still change in place, not land in a second frontmatter in front (#68)."""
+    p = _write(tmp_path, '---\n# a comment\ncanvas:\n  type: new_quiz\n  published: false\n---\n'
+                         '\r\n:::: {.question}\r\nQ?\r\n::::\r\n')
+    assert write_published(str(p), True) is None
+    assert p.read_bytes() == (b'---\n# a comment\ncanvas:\n  type: new_quiz\n  published: true\n---\n'
+                              b'\n:::: {.question}\nQ?\n::::\n')
+    assert frontmatter.load(str(p)).metadata['canvas'] == {'type': 'new_quiz', 'published': True}
+
+
 def test_refuses_flow_style(tmp_path):
     text = '---\ncanvas: {type: page}\n---\n'
     p = _write(tmp_path, text)

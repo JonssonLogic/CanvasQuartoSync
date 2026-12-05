@@ -163,3 +163,16 @@ class TestModulesLines:
         assert (tmp_path / "_modules.yml").read_text(encoding="utf-8") == (
             "# x\n- Tenta/quiz.qmd  # nu\n- B\n")
         assert not replace_modules_line(str(tmp_path), "Saknas", "x")
+
+    def test_mixed_line_endings(self, tmp_path):
+        from handlers.course_layout import append_modules_line, replace_modules_line
+        (tmp_path / "_modules.yml").write_bytes(b"# x\r\n- A\n- Tenta\r\n")
+        assert replace_modules_line(str(tmp_path), "Tenta", "Tenta/quiz.qmd")
+        assert append_modules_line(str(tmp_path), "B")
+        assert (tmp_path / "_modules.yml").read_bytes() == b"# x\r\n- A\r\n- Tenta/quiz.qmd\r\n- B\r\n"
+
+    def test_append_to_a_file_without_a_last_newline(self, tmp_path):
+        from handlers.course_layout import append_modules_line
+        (tmp_path / "_modules.yml").write_bytes(b"- A")
+        assert append_modules_line(str(tmp_path), "B")
+        assert (tmp_path / "_modules.yml").read_bytes() == b"- A\n- B\n"

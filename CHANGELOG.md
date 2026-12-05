@@ -117,6 +117,15 @@ Quiz that uses them with `--force` to fix it in Canvas:
   the literal text `^{2}` and `~{2}`.
 - Fix: `<s>`, `<b>` and `<i>` no longer match the start of `<span>`, `<br>` or `<img>`.
 
+### Fixes
+
+- **Files with mixed line endings are edited in place.** Text appended on Windows ends
+  its lines in CRLF, even when the file was written with LF. In such a file the Course
+  Board's publish toggle wrote a second frontmatter in front of the first instead of
+  changing the value, and the sync then read the wrong one. Every edit that changes one
+  line of a file (the publish state, a `_modules.yml` line, `cqs exam open` and `close`)
+  now handles both endings, and writes the file back with the ending of its first line.
+
 ## 0.17.0 - 2026-11-06
 
 ### One folder, a sandbox and a live course

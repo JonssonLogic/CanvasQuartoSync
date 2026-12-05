@@ -17,7 +17,7 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-from handlers.content_utils import load_sync_map
+from handlers.content_utils import load_sync_map, read_lines, write_lines
 from handlers.exam_sitting import (ExamError, mapped_id, file_kind, find_sitting,
                                    quit_url, sitting_problems)
 
@@ -458,11 +458,8 @@ def _drop_requirement(path):
             json.dump(data, f, indent=4, ensure_ascii=False)
             f.write('\n')
         return True
-    with open(path, 'r', encoding='utf-8', newline='') as f:
-        text = f.read()
-    nl = '\r\n' if '\r\n' in text else '\n'
-    lines = text.split(nl)
-    if not lines or lines[0].strip() != '---':
+    lines, nl = read_lines(path)
+    if lines[0].strip() != '---':
         return False
     end = next((i for i in range(1, len(lines)) if lines[i].strip() in ('---', '...')), len(lines))
     for i in range(1, end):
@@ -473,23 +470,32 @@ def _drop_requirement(path):
         while j < end and lines[j].strip() and len(lines[j]) - len(lines[j].lstrip(' ')) > indent:
             j += 1
         del lines[i:j]
-        with open(path, 'w', encoding='utf-8', newline='') as f:
-            f.write(nl.join(lines))
+        write_lines(path, lines, nl)
         return True
     return False
 
 
 def _mark_closed(path):
-    """Set ``exam: state: closed`` in a sitting's _module.yml, keeping every other line."""
-    with open(path, 'r', encoding='utf-8', newline='') as f:
-        text = f.read()
-    nl = '\r\n' if '\r\n' in text else '\n'
-    new, n = re.subn(r'^(\s+state:\s*)open\b', r'\1closed', text, count=1, flags=re.M)
-    if not n:
-        new = re.sub(r'^exam:[ \t]*(?:#.*)?$', lambda m: m.group(0) + nl + '  state: closed',
-                     text, count=1, flags=re.M)
-    with open(path, 'w', encoding='utf-8', newline='') as f:
-        f.write(new)
+    """Set ``exam: state: closed`` in a sitting's _module.yml, keeping every other line.
+
+    False if the file has neither a ``state: open`` line nor an ``exam:`` block
+    to add one to.
+    """
+    lines, nl = read_lines(path)
+    for i, line in enumerate(lines):
+        m = re.match(r'^(\s+state:\s*)(["\']?)open\2(.*)$', line)
+        if m:
+            lines[i] = m.group(1) + m.group(2) + 'closed' + m.group(2) + m.group(3)
+            break
+    else:
+        at = next((i for i, line in enumerate(lines) if re.match(r'^exam:\s*(#.*)?$', line)), None)
+        if at is None:
+            return False
+        child = next((line for line in lines[at + 1:] if line.strip() and not line.lstrip().startswith('#')), '')
+        indent = len(child) - len(child.lstrip(' ')) or 2
+        lines.insert(at + 1, ' ' * indent + 'state: closed')
+    write_lines(path, lines, nl)
+    return True
 
 
 def _exam_over(root, sitting, force):
@@ -575,7 +581,9 @@ def cmd_close(args):
     for name, _ in pages:
         forget_synced_file(root, sitting.rel(name))
     _drop_requirement(sitting.file(quiz))
-    _mark_closed(os.path.join(sitting.path, MODULE_SETTINGS_FILE))
+    if not _mark_closed(os.path.join(sitting.path, MODULE_SETTINGS_FILE)):
+        print(f"Warning: write 'state: closed' under exam: in {sitting.rel(MODULE_SETTINGS_FILE)} "
+              "by hand, so the folder is known as a closed sitting.")
     print(f'\n"{sitting.dir}" is closed.')
     print("\nBefore releasing the results, open every attempt's log in Canvas (the quiz's "
           "Moderate page, View log).\nCanvas does not check that the quiz was taken in SEB: a "

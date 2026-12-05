@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
-from handlers.content_utils import is_valid_name, parse_module_name
+from handlers.content_utils import is_valid_name, parse_module_name, read_lines, write_lines
 
 MODULES_FILE = '_modules.yml'
 ORDER_FILE = '_order.yml'
@@ -623,13 +623,6 @@ def _unlist_from_modules(root, rel):
     return True
 
 
-def _read_lines(path):
-    with open(path, 'r', encoding='utf-8', newline='') as f:
-        text = f.read()
-    nl = '\r\n' if '\r\n' in text else '\n'
-    return text, nl
-
-
 def append_modules_line(root, entry):
     """Add ``entry`` as the last line of ``_modules.yml``, keeping every comment.
 
@@ -639,11 +632,10 @@ def append_modules_line(root, entry):
     path = os.path.join(root, MODULES_FILE)
     if any(_clean_entry(n).lower() == entry.lower() for n, _ in read_list(path)):
         return False
-    text, nl = _read_lines(path) if os.path.isfile(path) else (_MODULES_HEADER, '\n')
-    if text and not text.endswith(('\n', '\r')):
-        text += nl
-    with open(path, 'w', encoding='utf-8', newline='') as f:
-        f.write(text + f"- {_quote(entry)}" + nl)
+    lines, nl = read_lines(path) if os.path.isfile(path) else (_MODULES_HEADER.split('\n'), '\n')
+    if lines[-1] == '':
+        lines.pop()
+    write_lines(path, lines + [f"- {_quote(entry)}", ''], nl)
     return True
 
 
@@ -656,8 +648,7 @@ def replace_modules_line(root, old_entry, new_entry):
     path = os.path.join(root, MODULES_FILE)
     if not os.path.isfile(path):
         return False
-    text, nl = _read_lines(path)
-    lines = text.split(nl)
+    lines, nl = read_lines(path)
     for i, line in enumerate(lines):
         m = re.match(r'^(\s*-\s+)(.*)$', line)
         if not m:
@@ -671,8 +662,7 @@ def replace_modules_line(root, old_entry, new_entry):
             continue
         comment = re.search(r'\s+#.*$', m.group(2))
         lines[i] = m.group(1) + _quote(new_entry) + (comment.group(0) if comment else '')
-        with open(path, 'w', encoding='utf-8', newline='') as f:
-            f.write(nl.join(lines))
+        write_lines(path, lines, nl)
         return True
     return False
 

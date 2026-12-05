@@ -217,6 +217,36 @@ class TestClose:
         assert "timezone" in capsys.readouterr().err
         assert not getattr(course.module, "deleted", False)
 
+    def test_open_then_close_with_questions_added_on_windows(self, setup, monkeypatch):
+        """The E2E found this: questions appended in text mode on Windows end in CRLF while
+        the frontmatter cqs exam new wrote ends in LF. Open and close must still edit the
+        frontmatter, not put a second one in front of it."""
+        root, d, course = setup
+        quiz = d / "tentaquiz.qmd"
+        quiz.write_bytes(PAST_QUIZ.encode("utf-8") + b"\r\n:::: {.question}\r\nQ?\r\n::::\r\n")
+        assert _run(monkeypatch, root, "open") == 0
+        assert _run(monkeypatch, root, "close", "--yes") == 0
+        assert course.module.deleted
+        text = quiz.read_text(encoding="utf-8")
+        assert text.count("---") == 2 and "\r" not in text
+        meta = frontmatter.load(quiz).metadata["canvas"]
+        assert meta["type"] == "new_quiz" and meta["published"] is True
+        assert "completion_requirement" not in meta
+
+    def test_mark_closed_on_a_crlf_file_without_a_state(self, tmp_path):
+        p = tmp_path / "_module.yml"
+        p.write_bytes(b"require_sequential_progress: true\r\nexam:\r\n    kind: exam\r\n")
+        assert exam._mark_closed(str(p))
+        assert p.read_bytes() == (b"require_sequential_progress: true\r\nexam:\r\n    state: closed\r\n"
+                                  b"    kind: exam\r\n")
+        q = tmp_path / "quoted.yml"
+        q.write_bytes(b'exam:\n  state: "open"  # set by cqs\n')
+        assert exam._mark_closed(str(q))
+        assert q.read_bytes() == b'exam:\n  state: "closed"  # set by cqs\n'
+        r = tmp_path / "none.yml"
+        r.write_bytes(b"require_sequential_progress: true\n")
+        assert not exam._mark_closed(str(r))
+
     def test_closed_twice(self, setup, monkeypatch, capsys):
         root, _, _ = setup
         _run(monkeypatch, root, "close", "--yes")
