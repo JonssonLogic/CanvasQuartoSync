@@ -20,6 +20,7 @@ import re
 
 import pytest
 
+from handlers.exam_sitting import EXAM_KEYS
 from handlers.module_settings import MODULE_KEYS
 from handlers.table_styles import TABLE_FEATURES, TABLE_VALUES
 from validate_content import (CANVAS_SCHEMA, PDF_KEYS, RESULT_VIEW_KEYS,
@@ -40,7 +41,7 @@ def _schema_keys():
     for type_schema in CANVAS_SCHEMA.values():
         keys |= set(type_schema)
     keys |= set(PDF_KEYS) | set(RESULT_VIEW_KEYS) | set(ROLLUP_KEYS)
-    keys |= set(MODULE_KEYS)
+    keys |= set(MODULE_KEYS) | set(EXAM_KEYS)
     return keys
 
 

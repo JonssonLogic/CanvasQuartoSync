@@ -519,6 +519,14 @@ def _check_links(report, body, base_path):
     for label, target in _LINK_RE.findall(body):
         if not target or target.startswith(_EXTERNAL_PREFIXES):
             continue
+        if target.strip().lower() == "seb:quit":
+            # The sync writes the sitting's quit URL here (#68). Whether this
+            # page is the sitting's receipt page is a course-level check.
+            exam = load_module_settings(base_path).exam
+            if exam is None or not exam.quit_token:
+                report.error("seb:quit works only on the receipt page of an exam sitting: a "
+                             "module folder whose _module.yml has an exam: block with a quit_token.")
+            continue
         # Links to a section carry a fragment: KursPM.qmd#projektredovisning.
         # It is not part of the filename, so strip it before looking on disk.
         # Reported errors still show the link as the author wrote it.
@@ -1044,6 +1052,20 @@ def _check_module_settings(root, layout):
     return reports
 
 
+def _check_sittings(root, layout):
+    """Exam sittings (#68): each one's shape, quiz and .seb, and seb:quit or a closed
+    sitting's .seb linked from anywhere else."""
+    from handlers.content_utils import load_sync_map
+    from handlers.exam_sitting import course_sitting_problems
+    reports = []
+    for rel, problems in course_sitting_problems(root, layout, load_sync_map(root)).items():
+        r = FileReport(path=os.path.join(root, rel), kind="exam sitting")
+        for level, message in problems:
+            (r.error if level == "error" else r.warn)(message)
+        reports.append(r)
+    return reports
+
+
 def _layout_ordered(base_path):
     """The course root above ``base_path`` if that course uses order files."""
     root = _guess_content_root(os.path.join(base_path, 'x'))
@@ -1138,6 +1160,7 @@ def validate_path(target, content_root=None):
         reports.append(report)
 
     reports.extend(_check_module_settings(root, layout))
+    reports.extend(_check_sittings(root, layout))
 
     from handlers.config import course_id_txt_notice
     notice = course_id_txt_notice(root)

@@ -13,6 +13,7 @@
 - [2. File Organization & Module Order](#2-file-organization--module-order)
   - [Order files](#order-files-_modulesyml-_orderyml)
   - [Module settings and completion requirements](#module-settings-and-completion-requirements-_moduleyml)
+  - [Exam sittings under Safe Exam Browser](#exam-sittings-under-safe-exam-browser-exam-in-_moduleyml)
   - [NN_ prefixes (older courses)](#nn_-prefixes-older-courses)
   - [Converting an NN_ course](#converting-an-nn_-course)
 - [3. Content Types & Metadata](#3-content-types--metadata)
@@ -412,6 +413,38 @@ canvas:
 *   `cqs check` warns when sequential order has nothing to put in order (no item declares
     a requirement), when an entry in `completion_requirements` names a file that is not in
     the module, and when a requirement is one Canvas does not offer for that kind of item.
+
+### Exam sittings under Safe Exam Browser (`exam:` in `_module.yml`)
+
+An exam taken in Safe Exam Browser (SEB) is one module folder, a **sitting**: a start
+page, the quiz, and a receipt page that stays locked until the quiz is submitted. The
+module's `_module.yml` has an `exam:` block:
+
+```yaml
+# Tentamen 2027-01-15/_module.yml
+require_sequential_progress: true
+exam:
+  kind: exam              # exam | re-exam | dry-run
+  quit_token: k7f3q9xa    # random; makes this sitting's quit URL
+  seb_file: GM-Tentamen-2027-01-15.seb
+  also_allow: []          # more pages SEB may open, e.g. a formula sheet
+  state: open             # open | closed
+```
+
+*   **The roles come from the order of the items,** not their names. The first item is the
+    start page, which SEB opens and which sequential order never locks. The New Quiz is the
+    quiz, with `completion_requirement: must_submit`. The page that links `seb:quit` is the
+    receipt page, after the quiz.
+*   **`seb:quit`**, as in `[Avsluta SEB](seb:quit)`, is written by the sync as the sitting's
+    quit URL, `https://<host>/courses/<id>/pages/seb-quit-<quit_token>`. The `.seb` file
+    names the same URL, and SEB closes when a student follows it. No page needs to exist
+    there. Each sitting has its own token, so a receipt page left over from an earlier
+    sitting, or the dry run's, cannot close a later sitting's SEB.
+*   `cqs check` checks every sitting: sequential order is on, the start page comes first, the
+    quiz declares `must_submit` and comes before the receipt page, the quiz has
+    `allowed_attempts: 1`, a `time_limit`, `unlock_at` and `lock_at`, `seb:quit` appears on
+    the receipt page and nowhere else, and, once the quiz is synced, the `.seb` file exists
+    and lets this quiz through. It also warns about a link to a closed sitting's `.seb`.
 
 ### `NN_` prefixes (older courses)
 

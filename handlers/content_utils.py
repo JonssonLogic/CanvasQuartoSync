@@ -466,6 +466,17 @@ def process_content(content, base_path, course, content_root=None):
         if rel_path.startswith(('http://', 'https://', 'data:', '#', 'mailto:')):
             return match.group(0)
 
+        # An exam sitting's receipt page: the sitting's own quit URL (#68).
+        if rel_path.strip().lower() == 'seb:quit':
+            from handlers.exam_sitting import sitting_quit_url
+            url = sitting_quit_url(course, base_path)
+            if url:
+                return f"[{link_text}]({url})"
+            logger.error("    [red]seb:quit only works on the receipt page of an exam sitting[/red] "
+                         "(a module folder whose _module.yml has an exam: block with a "
+                         "quit_token). The link is left as it is.")
+            return match.group(0)
+
         # A cross-link may carry a fragment: KursPM.qmd#projektredovisning.
         # Split it off before anything touches the path. Without this,
         # os.path.splitext() below reads the extension as
