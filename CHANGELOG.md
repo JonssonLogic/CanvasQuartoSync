@@ -8,7 +8,9 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 ### New Quiz settings that never reached Canvas (#65)
 
 These were sent under names Canvas silently drops, or without the switch the API
-reference says they need. Re-sync a New Quiz that uses them to fix it in Canvas.
+reference says they need. A sync skips files that have not changed, so sync each New
+Quiz that uses them with `--force` to fix it in Canvas:
+`cqs sync "03_Module/01_Quiz.qmd" --force`.
 
 - **`result_view.show_correctness_at` and `hide_correctness_at` now reach Canvas.** They
   were sent under shorter names than Canvas uses and never set.
