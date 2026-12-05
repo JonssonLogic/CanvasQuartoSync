@@ -15,6 +15,7 @@ from handlers.content_utils import canvas_file_name, record_file, upload_file, p
 from handlers.single_sync import build_handlers, find_or_create_module, arrange_modules, remove_stale_placements, sync_single_file
 from handlers.course_layout import load_layout, is_ordered, free_name, append_item, add_module, remove_module, remove_item, reconcile_orders
 from handlers.module_structure import fetch_module_structure, pull_published
+from handlers.module_settings import ModuleRequirements
 from handlers import __version__, full_version
 from handlers.config import get_api_credentials, get_course_id, load_config, course_id_error
 from handlers.drift_detector import check_all_drift, drift_report, forget_synced_file, forget_synced_dir
@@ -190,6 +191,50 @@ def _set_published(course, pub_json: str, content_root: str = '') -> dict:
         else:
             return {'success': False, 'error': f'Unknown target: {target}'}
 
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+
+def _relock_module(course, content_root: str, payload_json: str) -> dict:
+    """Re-lock a module's progressions, so every student is held to its current
+    requirements again (``PUT .../modules/:id/relock``).
+
+    Canvas does not lock students out of what they have already unlocked when
+    requirements are added later; this is how that is done on purpose. The
+    module is named by Canvas id, or by its folder or Canvas name.
+    """
+    try:
+        data = json.loads(payload_json)
+    except json.JSONDecodeError as e:
+        return {'success': False, 'error': f'Invalid JSON: {e}'}
+    if not isinstance(data, dict):
+        return {'success': False, 'error': 'Expected {"module_id": N} or {"module": "name"}'}
+
+    try:
+        module = None
+        if data.get('module_id'):
+            module = course.get_module(data['module_id'])
+        elif data.get('module'):
+            wanted = str(data['module']).strip().strip('/\\')
+            names = {wanted.lower()}
+            # A folder name stands for its module's Canvas name.
+            layout_mod = load_layout(content_root).module(wanted) if content_root else None
+            if layout_mod is not None:
+                names.add(layout_mod.name.lower())
+            matches = [m for m in course.get_modules() if m.name.lower() in names]
+            if len(matches) > 1:
+                return {'success': False,
+                        'error': f'{len(matches)} modules are called "{wanted}". Use the module id.'}
+            module = matches[0] if matches else None
+            if module is None:
+                return {'success': False, 'error': f'No module called "{wanted}" in Canvas.'}
+        else:
+            return {'success': False, 'error': 'Missing module_id or module'}
+        module.relock()
+        message = (f"Re-locked {module.name}: every student's progress is worked out "
+                   f"again from its current requirements.")
+        logger.info("[green]%s[/green]", message)
+        return {'success': True, 'message': message, 'module_id': module.id}
     except Exception as e:
         return {'success': False, 'error': str(e)}
 
@@ -476,6 +521,7 @@ def main():
     parser.add_argument("--set-published", help="Set published state as JSON: {\"target\":\"module\"|\"item\",\"module_id\":N,\"item_id\":N,\"published\":bool}")
     parser.add_argument("--create-module", help="Create a new Canvas module as JSON: {\"name\":\"...\",\"published\":bool}")
     parser.add_argument("--delete", help="Batch delete items/modules as JSON: {\"items\":[{\"target\":\"item|module|local_file\",...}]}")
+    parser.add_argument("--relock-module", help="Re-lock a module's progressions for every student, as JSON: {\"module_id\":N} or {\"module\":\"folder or Canvas name\"}")
 
     verbosity = parser.add_mutually_exclusive_group()
     verbosity.add_argument("--verbose", "-v", action="store_true", help="Show detailed debug output.")
@@ -581,6 +627,8 @@ def main():
          lambda: _create_module(course, content_root, args.create_module)),
         (args.delete, 'DELETE_RESULT_JSON', 'Deleted',
          lambda: _delete_items(course, content_root, args.delete)),
+        (args.relock_module, 'RELOCK_RESULT_JSON', 'Module re-locked',
+         lambda: _relock_module(course, content_root, args.relock_module)),
     ]
     for wanted, tag, verb, action in board_actions:
         if wanted:
@@ -802,6 +850,10 @@ def _sync_content(args, course, canvas, content_root):
         try:
             module_obj = find_or_create_module(course, module_name)
 
+            # _module.yml and each item's completion_requirement (#64).
+            requirements = ModuleRequirements(module_obj, item_path)
+            requirements.start()
+
             # Track synced items for reordering
             synced_module_items = []
 
@@ -816,6 +868,7 @@ def _sync_content(args, course, canvas, content_root):
                             mod_item = handler.sync(file_path, course, module_obj, canvas_obj=canvas, content_root=content_root)
                             if mod_item:
                                 synced_module_items.append(mod_item)
+                                requirements.item(mod_item, file_path)
                             item_count += 1
                         except Exception as e:
                             logger.exception("Failed to sync %s", filename)
@@ -839,8 +892,10 @@ def _sync_content(args, course, canvas, content_root):
                         })
                         if mod_item:
                             synced_module_items.append(mod_item)
+                            requirements.item(mod_item, file_path)
                         item_count += 1
 
+            requirements.finish()
             placed += [(module_obj.id, mi) for mi in synced_module_items]
 
             # Reorder Module Items

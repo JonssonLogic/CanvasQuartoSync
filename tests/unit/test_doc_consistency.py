@@ -20,6 +20,7 @@ import re
 
 import pytest
 
+from handlers.module_settings import MODULE_KEYS
 from handlers.table_styles import TABLE_FEATURES, TABLE_VALUES
 from validate_content import (CANVAS_SCHEMA, PDF_KEYS, RESULT_VIEW_KEYS,
                               ROLLUP_KEYS)
@@ -33,11 +34,13 @@ USER_GUIDE = os.path.join(PROJECT_ROOT, "Guides", "Canvas_Sync_User_Guide.md")
 
 
 def _schema_keys():
-    """Every canvas.* setting name, including nested blocks."""
+    """Every canvas.* setting name, including nested blocks, and every
+    _module.yml setting (handlers/module_settings.py)."""
     keys = set()
     for type_schema in CANVAS_SCHEMA.values():
         keys |= set(type_schema)
     keys |= set(PDF_KEYS) | set(RESULT_VIEW_KEYS) | set(ROLLUP_KEYS)
+    keys |= set(MODULE_KEYS)
     return keys
 
 

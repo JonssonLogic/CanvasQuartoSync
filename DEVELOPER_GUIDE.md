@@ -24,6 +24,7 @@ CanvasQuartoSync/
 │   ├── single_sync.py         # Reusable single-asset sync (GUI-ready entry point)
 │   ├── course_layout.py       # Modules and items in order: _modules.yml/_order.yml or NN_
 │   ├── module_structure.py    # Local course reconciled with Canvas, for the Course Board
+│   ├── module_settings.py     # _module.yml + completion requirements, sent only when declared (#64)
 │   ├── study_guide_handler.py  # .qmd → Canvas Page + PDF (dual output)
 │   ├── page_handler.py        # .qmd → Canvas Page
 │   ├── assignment_handler.py  # .qmd → Canvas Assignment

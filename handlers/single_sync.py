@@ -24,6 +24,7 @@ from handlers.content_utils import (
     FOLDER_FILES,
 )
 from handlers.course_layout import load_layout
+from handlers.module_settings import ModuleRequirements
 from handlers.render_workspace import render_workspace
 from handlers.study_guide_handler import StudyGuideHandler
 from handlers.page_handler import PageHandler
@@ -215,6 +216,9 @@ def sync_single_file(course, content_root, target_abs_path, canvas=None, handler
         if mod.name not in known:
             # New in Canvas: it was appended, so move it among its siblings.
             arrange_modules(course, [m.name for m in layout.modules])
+        # _module.yml and this item's completion_requirement (#64).
+        requirements = ModuleRequirements(module_obj, os.path.join(content_root, mod.dir))
+        requirements.start()
 
     rel_display = os.path.relpath(target_abs_path, content_root)
     logger.info("[cyan]Syncing single asset:[/cyan] %s", rel_display)
@@ -252,6 +256,10 @@ def sync_single_file(course, content_root, target_abs_path, canvas=None, handler
             'title': parse_module_name(filename),
             'initial_published': True,
         })
+
+    if module_obj is not None and mod_item is not None:
+        requirements.item(mod_item, target_abs_path)
+        requirements.finish()
 
     # Place the item in its correct slot within the module.
     position = None

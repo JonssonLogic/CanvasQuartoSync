@@ -5,6 +5,7 @@ right arguments, from wherever in the course it is typed, and that bare `cqs`
 touches nothing: writing to Canvas must always take a verb somebody typed.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -287,3 +288,24 @@ def test_sh_shim_follows_a_symlink_back_to_the_install(fake_tool, tmp_path):
     out = subprocess.run([BASH, as_posix, "check"], cwd=tmp_path, capture_output=True, text=True, env=_env())
     assert out.returncode == 0, out.stdout + out.stderr
     assert "STUB check" in out.stdout
+
+
+class TestRelock:
+    """cqs relock MODULE re-locks one module's progressions (#64)."""
+
+    def test_relock_names_the_module(self, course, calls, monkeypatch):
+        run(["relock", "Tentaquiz"], course / "04_Labs", monkeypatch)
+        name, argv = calls[0]
+        assert name == "sync_to_canvas"
+        assert argv[1] == str(course)
+        assert argv[2] == "--relock-module"
+        assert json.loads(argv[3]) == {"module": "Tentaquiz"}
+
+    def test_relock_keeps_non_ascii_names(self, course, calls, monkeypatch):
+        run(["relock", "Övningstenta"], course, monkeypatch)
+        assert json.loads(calls[0][1][3]) == {"module": "Övningstenta"}
+
+    @pytest.mark.parametrize("args", [[], ["A", "B"], ["--all"]])
+    def test_relock_needs_exactly_one_module(self, course, calls, monkeypatch, args):
+        assert run(["relock", *args], course, monkeypatch) == 2
+        assert calls == []

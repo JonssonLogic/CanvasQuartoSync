@@ -31,6 +31,9 @@ import frontmatter
 from handlers.content_utils import is_valid_name
 from handlers.course_layout import load_layout, MODULES_FILE, ORDER_FILE
 from handlers.ip_filter import parse_ip_filter
+from handlers.module_settings import (MODULE_SETTINGS_FILE, REQUIREMENTS_BY_KIND,
+                                      declared_requirement, load_module_settings,
+                                      parse_requirement)
 from handlers.single_sync import build_handlers
 from handlers.table_styles import (TABLE_VALUES, WRAPPER_CLASS, check_value,
                                    load_table_settings, names, resolve_vars)
@@ -61,9 +64,15 @@ _COMMON = {
     "indent": Key("int", note="0-5"),
 }
 
+# Every module item but a text header can carry a completion requirement (#64).
+_REQUIREMENT = {
+    "completion_requirement": Key("requirement", note="must_view, must_submit, ..., {min_score: N} or none"),
+}
+
 # Settings shared by both quiz engines (same YAML keys; the tool translates).
 _QUIZ_COMMON = {
     **_COMMON,
+    **_REQUIREMENT,
     "title": Key("str"),
     "due_at": Key("date"),
     "unlock_at": Key("date"),
@@ -110,10 +119,12 @@ ROLLUP_KEYS = {
 CANVAS_SCHEMA = {
     "page": {
         **_COMMON,
+        **_REQUIREMENT,
         "front_page": Key("bool"),
     },
     "assignment": {
         **_COMMON,
+        **_REQUIREMENT,
         "points": Key("number"),
         "due_at": Key("date"),
         "unlock_at": Key("date"),
@@ -129,6 +140,7 @@ CANVAS_SCHEMA = {
     },
     "study_guide": {
         **_COMMON,
+        **_REQUIREMENT,
         "front_page": Key("bool"),
         "preprocess": Key("bool"),
         "preprocessor": Key("str", ("yh",)),
@@ -139,6 +151,7 @@ CANVAS_SCHEMA = {
     },
     "external_url": {
         **_COMMON,
+        **_REQUIREMENT,
         "url": Key("str"),
         "new_tab": Key("bool"),
     },
@@ -372,6 +385,11 @@ def _check_value(report, dotted_name, key, value, tz=None):
         return
     if key.kind == "dict" and not isinstance(value, dict):
         report.error(f"canvas.{dotted_name}: expected a nested block, got {value!r}")
+        return
+    if key.kind == "requirement":
+        _, err = parse_requirement(value)
+        if err:
+            report.error(f"canvas.{dotted_name}: {err}")
         return
     if key.kind == "date":
         if isinstance(value, (datetime.date, datetime.datetime)):
@@ -888,6 +906,7 @@ def validate_file(file_path, content_root=None, handlers=None):
                 "quizzes and ungraded surveys never reach the gradebook, so there is "
                 "nothing to omit. Set quiz_type: assignment or graded_survey."
             )
+        _check_requirement(report, file_path, content_root, canvas_meta)
         if canvas_meta.get("cant_go_back") and not canvas_meta.get("one_question_at_a_time"):
             report.warn("cant_go_back has no effect without one_question_at_a_time: true.")
         # Parse with the helper the sync uses. A wrong type (e.g. a number) was
@@ -931,6 +950,91 @@ def validate_file(file_path, content_root=None, handlers=None):
         _check_table_wrappers(report, raw_text, custom)
 
     return report
+
+
+def _check_requirement(report, file_path, content_root, canvas_meta):
+    """A completion requirement Canvas cannot apply to this item, or that has
+    no module to live in."""
+    if canvas_meta.get("completion_requirement") is None:
+        return
+    req, err = parse_requirement(canvas_meta["completion_requirement"])
+    if err or not req.type:
+        return
+    offered = REQUIREMENTS_BY_KIND.get(report.kind, ())
+    if req.type not in offered:
+        report.warn(
+            f"canvas.completion_requirement: Canvas offers no '{req.type}' for a "
+            f"{report.kind}; it may refuse it. Choose from: {', '.join(offered)}."
+        )
+    if content_root and _layout(content_root).ordered:
+        mod, included = _layout(content_root).locate(os.path.abspath(file_path))
+        if included and mod is None:
+            report.warn(
+                "canvas.completion_requirement has no effect here: this file is synced "
+                "outside any module, and requirements belong to module items."
+            )
+
+
+def _check_module_settings(root, layout):
+    """``_module.yml`` in each module folder, and the two files easily swapped.
+
+    Returns one FileReport per file worth a word.
+    """
+    reports = []
+    if os.path.isfile(os.path.join(root, MODULE_SETTINGS_FILE)):
+        r = FileReport(path=os.path.join(root, MODULE_SETTINGS_FILE), kind="module settings")
+        r.warn(f"{MODULE_SETTINGS_FILE} belongs inside a module folder, where it holds that "
+               f"module's settings; at the course root it is ignored. The module list is "
+               f"{MODULES_FILE}.")
+        reports.append(r)
+    handlers = build_handlers()
+    for mod in layout.modules:
+        mod_dir = os.path.join(root, mod.dir)
+        if os.path.isfile(os.path.join(mod_dir, MODULES_FILE)):
+            swapped = FileReport(path=os.path.join(mod_dir, MODULES_FILE), kind="module settings")
+            swapped.warn(f"{MODULES_FILE} only means something at the course root. A module's "
+                         f"own settings go in {MODULE_SETTINGS_FILE}.")
+            reports.append(swapped)
+        settings = load_module_settings(mod_dir)
+        if not settings.exists:
+            continue
+        r = FileReport(path=settings.path, kind="module settings")
+        for level, message in settings.problems:
+            (r.error if level == "error" else r.warn)(message)
+
+        items = {f.lower(): f for f in mod.items}
+        declares = set()
+        for f in mod.items:
+            declared, value = declared_requirement(os.path.join(mod_dir, f))
+            if declared and value is not None:
+                req, _ = parse_requirement(value)
+                if req is not None and req.type:
+                    declares.add(f.lower())
+        for key, name in settings.names.items():
+            req = settings.completion_requirements[key]
+            if key not in items:
+                r.warn(f"completion_requirements: '{name}' is not an item of this module, "
+                       f"so its requirement is never used.")
+                continue
+            if key in declares:
+                r.warn(f"completion_requirements: '{name}' declares its own "
+                       f"canvas.completion_requirement, which wins. Keep one of them.")
+            kind = detect_kind(os.path.join(mod_dir, items[key]), handlers)
+            kind = "file" if kind in ("unclaimed", "file") else kind
+            offered = REQUIREMENTS_BY_KIND.get(kind, ())
+            if req.type and req.type not in offered:
+                r.warn(f"completion_requirements: '{name}': Canvas offers no '{req.type}' for a "
+                       f"{kind}. Choose from: {', '.join(offered) or 'nothing'}.")
+            if req.type:
+                declares.add(key)
+        if settings.require_sequential_progress and not declares:
+            r.warn("require_sequential_progress has nothing to put in order: no item of this "
+                   "module declares a completion requirement, so nothing is locked. If they are "
+                   "set by hand in Canvas, declare them here or in the items, so a sync can "
+                   "restore them.")
+        if r.issues:
+            reports.append(r)
+    return reports
 
 
 def _layout_ordered(base_path):
@@ -1025,6 +1129,8 @@ def validate_path(target, content_root=None):
         for p in layout.problems:
             (report.error if p.level == 'error' else report.warn)(f"{p.path}: {p.message}")
         reports.append(report)
+
+    reports.extend(_check_module_settings(root, layout))
 
     from handlers.config import course_id_txt_notice
     notice = course_id_txt_notice(root)

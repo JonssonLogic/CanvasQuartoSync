@@ -6,6 +6,7 @@ Each verb runs one of the existing scripts, which keep working on their own
     cqs check [PATH]        validate_content.py      offline, about a second
     cqs sync [FILE]         sync_to_canvas.py        writes to Canvas
     cqs diff [FILE]         sync_to_canvas.py --check-drift
+    cqs relock MODULE       sync_to_canvas.py --relock-module   writes to Canvas
     cqs rollup              rollup.py                --status reads, --apply writes
     cqs import              import_from_canvas.py
     cqs purge               purge_course.py          deletes in Canvas
@@ -28,6 +29,7 @@ See https://github.com/JonssonLogic/CanvasQuartoSync/issues/39.
 """
 
 import importlib
+import json
 import os
 import sys
 
@@ -43,6 +45,7 @@ usage: cqs [-C DIR] <command> [options]
   check [PATH]       Check course content offline. No Canvas, about a second.
   sync [FILE]        Sync the course, or one file, to Canvas.
   diff [FILE]        Has anyone edited Canvas since the last sync? Reads only.
+  relock MODULE      Hold every student to the module's requirements again.
   rollup             Grade rollups. --status reads Canvas, --apply writes grades.
   import             Import an existing Canvas course into local files.
   purge              Delete content in Canvas. Try --dry-run first.
@@ -161,6 +164,14 @@ def _diff(args, cwd):
     return module, [argv[0], '--check-drift', *argv[1:]]
 
 
+def _relock(args, cwd):
+    root = _require_root(cwd)
+    if len(args) != 1 or args[0].startswith('-'):
+        raise CqsError('usage: cqs relock MODULE   (its folder or its name in Canvas)')
+    payload = json.dumps({'module': args[0]}, ensure_ascii=False)
+    return 'sync_to_canvas', [root, '--relock-module', payload]
+
+
 def _rollup(args, cwd):
     root = _require_root(cwd)
     return 'rollup', [root, *_rewrite_option_path(args, '--only', cwd, root)]
@@ -201,6 +212,7 @@ VERBS = {
     'check': _check,
     'sync': _sync,
     'diff': _diff,
+    'relock': _relock,
     'rollup': _rollup,
     'import': _import,
     'purge': _purge,
