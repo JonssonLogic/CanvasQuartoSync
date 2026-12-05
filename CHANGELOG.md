@@ -5,6 +5,35 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 
 ## Unreleased
 
+### Exam sittings under Safe Exam Browser (#66, #68)
+
+An exam taken in Safe Exam Browser (SEB) is now one module folder, a **sitting**: a start
+page, the quiz, and a receipt page that stays locked until the quiz is submitted. See the
+user guide, "Exam sittings under Safe Exam Browser".
+
+- **`cqs exam new "Tentamen" --date 2027-01-15`** writes the folder ready for its
+  questions: the three files in order, sequential order, `must_submit` on the quiz, one
+  attempt, the dates and writing time, restricted results, a control word for the exam
+  supervisor, and an `exam:` block in `_module.yml`. `--from` copies an earlier sitting's
+  settings, and `--with-questions` its questions. Defaults come from a new `[exam]` table
+  in `config.toml`. Local only.
+- **`cqs exam seb`** writes the sitting's `.seb` file after its first sync. SEB lets
+  through the institution's login (`[seb] login_hosts`), this sitting's start and receipt
+  pages and its quiz, and nothing else, not even an earlier sitting's pages. The filter
+  is printed with a self-test. Only the quit password's hash goes into the file.
+- **`seb:quit`** on the receipt page becomes the sitting's own quit URL when synced. A
+  receipt page left over from an earlier sitting, or from the dry run, cannot close a
+  later sitting's SEB.
+- **`cqs exam open`** publishes the sitting on exam day. **`cqs exam close`**, afterwards,
+  deletes its module and pages in Canvas and keeps the quiz, with every attempt and
+  grade, outside any module. The quiz stays sync-managed, so results are released with a
+  sync. `--dry-run` shows what it would do.
+- **`cqs check`** checks every sitting: its order, the quiz's settings, `seb:quit` on the
+  receipt page only, and that the `.seb` file lets the current quiz through. It warns
+  about links to a closed sitting's `.seb`.
+- The SEB URL-filter test is a port of SEB's own code and is under the MPL-2.0, noted in
+  `LICENSE`.
+
 ### Files outside modules on the Course Board (#60)
 
 - **Each file synced outside any module gets a full row** under "Outside modules", like a

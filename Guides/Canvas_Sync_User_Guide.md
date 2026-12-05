@@ -446,6 +446,61 @@ exam:
     the receipt page and nowhere else, and, once the quiz is synced, the `.seb` file exists
     and lets this quiz through. It also warns about a link to a closed sitting's `.seb`.
 
+**From new sitting to closed sitting.** Sittings need order files (`_modules.yml`).
+
+1.  **`cqs exam new "Tentamen" --date 2027-01-15`** writes the folder `Tentamen 2027-01-15/`
+    with the start page, the quiz and the receipt page, an `_order.yml` and the
+    `_module.yml` above, and lists the folder last in `_modules.yml`. Local only. The quiz
+    gets its dates, writing time (`time_limit`, in seconds), one attempt, restricted
+    results and `must_submit`, but no questions. The receipt page gets a random control
+    word for the exam supervisor's list. `--start`/`--end` set the times; `--kind re-exam`
+    or `dry-run` (worth 0 points); `--from "Tentamen"` copies an earlier sitting's quiz
+    settings, and `--with-questions` its questions too.
+2.  **Write the questions**, then `cqs check`.
+3.  **Sync.** The module, pages and quiz are created unpublished: students see nothing.
+4.  **`cqs exam seb`** writes the `.seb` file into the sitting folder. It reads the pages'
+    addresses and the New Quizzes host from Canvas, asks for the quit password, prints the
+    URL filter with a self-test, and prints a link line to paste on a page **outside**
+    the sitting, such as the course start page: students download the file in an
+    ordinary browser before SEB starts. Only the password's hash is in the file, so it
+    can be committed, but students can read it: use a long password, such as five random
+    words. Once students have their copies, leave the file as it is; changing it takes
+    `--force`.
+5.  **Exam day: `cqs exam open`** publishes the module and its three items, and writes
+    `published: true` into the files. Set *Detect multiple sessions* in the quiz's
+    settings in Canvas by hand: the sync cannot.
+6.  **Afterwards: `cqs exam close`**, once the quiz's `lock_at` has passed. In Canvas it
+    deletes the module and the two pages; the quiz stays, outside any module, with every
+    attempt, log and grade. Locally, `_modules.yml` lists the quiz alone
+    (`- Tentamen 2027-01-15/tentaquiz.qmd`), so it stays synced: release the results
+    through its `result_view` and a sync. The folder stays as the record of the sitting.
+    `--dry-run` shows all of this first, and the command asks before deleting.
+7.  **Re-exam:** step 1 with `--from`. Remove the link to the old `.seb`; `cqs check` points
+    it out.
+
+With a name left out, `seb`, `open` and `close` act on the one open sitting.
+
+**`config.toml` for sittings:**
+
+```toml
+[exam]                                   # defaults for cqs exam new
+start = "08:00"
+end = "12:00"
+ip_filter = ["193.10.1.0/24"]            # the exam room's networks
+calculator_type = "scientific"
+file_prefix = "GM"                       # .seb file names; default: course_code
+
+[seb]
+login_hosts = ["login.microsoftonline.com", "login.microsoft.com"]   # the institution's login
+```
+
+`login_hosts` are the hosts the institution's sign-in passes through. Canvas's own login
+hosts are always let through. To find yours, open the course in a private browser window
+and watch the address bar while signing in.
+
+**What SEB cannot do with Canvas:** Canvas does not check SEB's Config Key or Browser Exam
+Key. A student who writes a freer `.seb` file of their own is not stopped by Canvas.
+
 ### `NN_` prefixes (older courses)
 
 A course without `_modules.yml` uses the original rule.
@@ -1281,6 +1336,8 @@ cqs where                     # which tool, Python and course cqs is using
 cqs github --org jth-crunch   # put the course on GitHub as a private team course
 cqs github invite USERNAME    # invite a teacher to the course's organisation
 cqs ics --publish             # schedule.yaml as a calendar Outlook can subscribe to
+cqs exam new Tentamen --date 2027-01-15   # an exam sitting under Safe Exam Browser
+cqs exam seb | open | close   # its .seb file, exam day, and afterwards
 ```
 
 `cqs` on its own prints the list and does nothing else. Anything that writes to Canvas
