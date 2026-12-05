@@ -2,6 +2,9 @@
 
     cqs exam new NAME --date D  write a new sitting folder. Local only.
     cqs exam seb [SITTING]      write the sitting's .seb file. Reads Canvas.
+    cqs exam open [SITTING]     publish it on exam day. Writes Canvas.
+    cqs exam close [SITTING]    afterwards: delete its pages and module, keep the
+                                quiz outside any module. Writes Canvas.
 
 A sitting is one module folder with an exam: block in its _module.yml: a start
 page, the quiz and a receipt page. See the user guide, "Exam sittings".
@@ -353,6 +356,235 @@ def cmd_new(args):
 
 
 # ---------------------------------------------------------------------------
+# cqs exam open / close
+# ---------------------------------------------------------------------------
+
+def _open_sitting(root, ref):
+    sitting = find_sitting(root, ref)
+    if sitting.exam.closed:
+        raise ExamError(f'"{sitting.dir}" is closed already.')
+    if not sitting.is_module:
+        raise ExamError(f'"{sitting.dir}" is not listed in _modules.yml as a module.')
+    return sitting
+
+
+def _find_module(course, sitting):
+    name = sitting.name.strip().lower()
+    hits = [m for m in course.get_modules() if str(m.name).strip().lower() == name]
+    if len(hits) > 1:
+        raise ExamError(f'{len(hits)} modules in Canvas are called "{sitting.name}". Rename or '
+                        "delete the extra ones first.")
+    return hits[0] if hits else None
+
+
+def _links_seb(root, sitting):
+    """Does any file the sync includes link this sitting's .seb?"""
+    from handlers.course_layout import load_layout
+    from handlers.exam_sitting import _FENCED_RE, _LINK_RE
+    target = os.path.normcase(os.path.normpath(sitting.seb_path))
+    layout = load_layout(root)
+    for rel in [p for m in layout.modules for p in m.item_paths()] + list(layout.root_items):
+        path = os.path.join(root, rel)
+        if not rel.lower().endswith(('.qmd', '.md')):
+            continue
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                text = _FENCED_RE.sub('', f.read())
+        except (OSError, UnicodeDecodeError):
+            continue
+        for link in _LINK_RE.findall(text):
+            link = link.partition('#')[0].strip()
+            if link and os.path.normcase(os.path.normpath(os.path.join(os.path.dirname(path), link))) == target:
+                return True
+    return False
+
+
+def cmd_open(args):
+    from handlers.content_utils import write_published
+    root = os.path.abspath(args.content_path)
+    _, course_id = _course_setup(root)
+    sitting = _open_sitting(root, args.sitting)
+    sync_map = load_sync_map(root)
+    problems = sitting_problems(sitting, sync_map)
+    errors = [m for lv, m in problems if lv == 'error']
+    if errors:
+        raise ExamError(f'"{sitting.dir}" is not ready:\n  - ' + "\n  - ".join(errors))
+    if mapped_id(sync_map, sitting.rel(sitting.quiz)) is None:
+        raise ExamError(f'"{sitting.dir}" has not been synced yet. Sync first.')
+    if not os.path.isfile(sitting.seb_path) and not args.force:
+        raise ExamError(f"{sitting.rel(sitting.exam.seb_file)} does not exist, so students have "
+                        f"no file to start SEB with. Make it first: cqs exam seb \"{sitting.dir}\" "
+                        "(or --force to open without it)")
+    for level, message in problems:
+        print(f"Warning: {message}")
+
+    course = _canvas_course(root, course_id)
+    module = _find_module(course, sitting)
+    if module is None:
+        raise ExamError(f'Canvas has no module called "{sitting.name}". Sync first.')
+    done = []
+    if not getattr(module, 'published', False):
+        module.edit(module={'published': True})
+        done.append(f'module "{module.name}"')
+    for item in module.get_module_items():
+        if not getattr(item, 'published', False):
+            item.edit(module_item={'published': True})
+            done.append(f'"{item.title}"')
+    for name in (sitting.start_page, sitting.quiz, sitting.receipt_page):
+        why = write_published(sitting.file(name), True)
+        if why:
+            print(f"Warning: {sitting.rel(name)} still says unpublished: {why}")
+    print(f'Published {", ".join(done)}.' if done else f'"{sitting.dir}" was published already.')
+    print("The files say published: true now, so the next sync keeps it that way.")
+    if not _links_seb(root, sitting):
+        print(f"\nWarning: no synced page links {sitting.rel(sitting.exam.seb_file)}, so students "
+              "cannot download it. 'cqs exam seb' prints the line to paste.")
+    print("\nCheck in Canvas that 'Detect multiple sessions' is on in the quiz's settings: the "
+          "sync cannot set it.\nThe receipt page shows as locked in Student View until the quiz "
+          "is submitted.")
+    return 0
+
+
+def _drop_requirement(path):
+    """Remove ``canvas.completion_requirement`` from a quiz file. True if it had one."""
+    import json
+    if path.lower().endswith('.json'):
+        with open(path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        if 'completion_requirement' not in (data.get('canvas') or {}):
+            return False
+        del data['canvas']['completion_requirement']
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=4, ensure_ascii=False)
+            f.write('\n')
+        return True
+    with open(path, 'r', encoding='utf-8', newline='') as f:
+        text = f.read()
+    nl = '\r\n' if '\r\n' in text else '\n'
+    lines = text.split(nl)
+    if not lines or lines[0].strip() != '---':
+        return False
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() in ('---', '...')), len(lines))
+    for i in range(1, end):
+        m = re.match(r'^(\s+)completion_requirement\s*:', lines[i])
+        if not m:
+            continue
+        indent, j = len(m.group(1)), i + 1
+        while j < end and lines[j].strip() and len(lines[j]) - len(lines[j].lstrip(' ')) > indent:
+            j += 1
+        del lines[i:j]
+        with open(path, 'w', encoding='utf-8', newline='') as f:
+            f.write(nl.join(lines))
+        return True
+    return False
+
+
+def _mark_closed(path):
+    """Set ``exam: state: closed`` in a sitting's _module.yml, keeping every other line."""
+    with open(path, 'r', encoding='utf-8', newline='') as f:
+        text = f.read()
+    nl = '\r\n' if '\r\n' in text else '\n'
+    new, n = re.subn(r'^(\s+state:\s*)open\b', r'\1closed', text, count=1, flags=re.M)
+    if not n:
+        new = re.sub(r'^exam:[ \t]*(?:#.*)?$', lambda m: m.group(0) + nl + '  state: closed',
+                     text, count=1, flags=re.M)
+    with open(path, 'w', encoding='utf-8', newline='') as f:
+        f.write(new)
+
+
+def _exam_over(root, sitting, force):
+    """Refuse to close a sitting whose quiz is still open, unless forced."""
+    from datetime import datetime, timezone
+    from handlers.dates import parse_canvas_utc, resolve_timezone, to_canvas_iso
+    from handlers.exam_sitting import canvas_meta
+    lock = canvas_meta(sitting.file(sitting.quiz)).get('lock_at')
+    if not lock:
+        if not force:
+            raise ExamError(f"the quiz has no lock_at, so it cannot be told whether the exam is "
+                            "over. If it is: --force")
+        return
+    from handlers.dates import DateError
+    try:
+        ends = parse_canvas_utc(to_canvas_iso(lock, resolve_timezone(content_root=root), field='lock_at'))
+    except DateError as e:
+        raise ExamError(f"the quiz's {e}")
+    if ends and datetime.now(timezone.utc) < ends and not force:
+        raise ExamError(f"the quiz is open until {lock}. Close the sitting after that, or --force "
+                        "if it is really over (students with extra time keep their own dates).")
+
+
+def cmd_close(args):
+    from canvasapi.exceptions import ResourceDoesNotExist
+    from handlers.drift_detector import forget_synced_file
+    from handlers.course_layout import MODULES_FILE, replace_modules_line
+    from handlers.module_settings import MODULE_SETTINGS_FILE
+    root = os.path.abspath(args.content_path)
+    _, course_id = _course_setup(root)
+    sitting = _open_sitting(root, args.sitting)
+    quiz, start, receipt = sitting.quiz, sitting.start_page, sitting.receipt_page
+    if not quiz:
+        raise ExamError(f'"{sitting.dir}" has no single New Quiz to keep.')
+    _exam_over(root, sitting, args.force)
+    sync_map = load_sync_map(root)
+    pages = [(name, mapped_id(sync_map, sitting.rel(name)))
+             for name in dict.fromkeys(n for n in (start, receipt) if n and n != quiz)]
+
+    print(f'Closing "{sitting.dir}":\n\nIn Canvas:')
+    print(f'  - delete the module "{sitting.name}". The quiz stays, outside any module, with '
+          'every attempt, log and grade.')
+    for name, pid in pages:
+        print(f"  - delete the page {sitting.rel(name)}" + ("" if pid is not None else
+                                                           " (never synced: nothing to delete)"))
+    print("Locally:")
+    print(f'  - {MODULES_FILE}: "- {sitting.dir}" becomes "- {sitting.rel(quiz)}", so the quiz '
+          "stays synced, outside any module")
+    print("  - the pages are forgotten in the sync map; their files stay in the folder as the "
+          "record of the sitting")
+    print(f"  - {quiz} loses its completion_requirement, and {MODULE_SETTINGS_FILE} says "
+          "state: closed")
+    if args.dry_run:
+        print("\nNothing was changed (--dry-run).")
+        return 0
+    if not args.yes:
+        if not sys.stdin.isatty():
+            raise ExamError("closing deletes in Canvas, so it asks first. Run it in a terminal, "
+                            "or pass --yes.")
+        if input('\nType "close" to go ahead: ').strip().lower() != 'close':
+            print("Nothing was changed.")
+            return 1
+
+    course = _canvas_course(root, course_id)
+    module = _find_module(course, sitting)
+    if module is not None:
+        module.delete()
+        print(f'Deleted the module "{module.name}".')
+    else:
+        print(f'Canvas has no module "{sitting.name}" (deleted already).')
+    for name, pid in pages:
+        if pid is None:
+            continue
+        try:
+            course.get_page(pid).delete()
+            print(f"Deleted the page {sitting.rel(name)}.")
+        except ResourceDoesNotExist:
+            print(f"The page {sitting.rel(name)} was gone from Canvas already.")
+
+    if not replace_modules_line(root, sitting.dir, sitting.rel(quiz)):
+        print(f"Warning: {MODULES_FILE} has no line for {sitting.dir}; add '- {sitting.rel(quiz)}' "
+              "to keep the quiz synced.")
+    for name, _ in pages:
+        forget_synced_file(root, sitting.rel(name))
+    _drop_requirement(sitting.file(quiz))
+    _mark_closed(os.path.join(sitting.path, MODULE_SETTINGS_FILE))
+    print(f'\n"{sitting.dir}" is closed. Release the results through the quiz\'s result_view and '
+          "a sync, when everyone is done.")
+    if os.path.isfile(sitting.seb_path) and _links_seb(root, sitting):
+        print(f"Remove the link to {sitting.rel(sitting.exam.seb_file)} from the course pages, so "
+              "no student starts SEB with it again; cqs check points it out.")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 
 def main():
     parser = argparse.ArgumentParser(prog=os.path.basename(sys.argv[0]) or 'exam', description=__doc__,
@@ -382,6 +614,20 @@ def main():
                    help='Read the quit password from the first line of stdin')
     p.add_argument('--force', action='store_true', help='Overwrite a .seb file that would change')
     p.set_defaults(func=cmd_seb)
+
+    p = sub.add_parser('open', help='Publish the sitting on exam day. Writes Canvas.')
+    p.add_argument('sitting', nargs='?')
+    p.add_argument('--force', action='store_true', help='Open it although its .seb file is missing')
+    p.set_defaults(func=cmd_open)
+
+    p = sub.add_parser('close', help='After the exam: delete its pages and module, keep the '
+                                     'quiz. Writes Canvas.')
+    p.add_argument('sitting', nargs='?')
+    p.add_argument('--dry-run', action='store_true', help='Show what would happen; change nothing')
+    p.add_argument('--yes', action='store_true', help='Do not ask before deleting')
+    p.add_argument('--force', action='store_true', help="Close it although the quiz's lock_at "
+                                                       "has not passed")
+    p.set_defaults(func=cmd_close)
 
     args = parser.parse_args()
     try:

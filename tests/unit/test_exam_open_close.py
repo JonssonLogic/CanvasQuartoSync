@@ -1,0 +1,226 @@
+"""cqs exam open and close, with Canvas stood in for (#68)."""
+
+import io
+import plistlib
+import sys
+from types import SimpleNamespace
+
+import frontmatter
+import pytest
+from canvasapi.exceptions import ResourceDoesNotExist
+
+import exam
+from handlers.content_utils import load_sync_map, save_sync_map
+from handlers.course_layout import load_layout
+from handlers.exam_sitting import course_sitting_problems, find_sittings
+from tests.unit.test_exam_sitting import QUIZ, SITTING, _course
+
+PAST_QUIZ = QUIZ.replace('lock_at: "2027-01-15T12:00"', 'lock_at: "2026-01-15T12:00"')
+
+
+class _Item(SimpleNamespace):
+    def edit(self, module_item):
+        self.published = module_item["published"]
+
+
+class _Module(SimpleNamespace):
+    def edit(self, module):
+        self.published = module["published"]
+
+    def get_module_items(self):
+        return self.items
+
+    def delete(self):
+        self.deleted = True
+
+
+class _Page(SimpleNamespace):
+    def delete(self):
+        self.deleted = True
+
+
+class _Course:
+    def __init__(self, module=None, pages=(11, 33)):
+        self.module = module
+        self.pages = {pid: _Page(page_id=pid) for pid in pages}
+
+    def get_modules(self):
+        return [self.module] if self.module else []
+
+    def get_page(self, pid):
+        if pid not in self.pages:
+            raise ResourceDoesNotExist("gone")
+        return self.pages[pid]
+
+
+def _module(published=False):
+    return _Module(name=SITTING, published=published, items=[
+        _Item(title="SEB-start", published=False), _Item(title="Tentamen", published=False),
+        _Item(title="Inlämnad", published=True)])
+
+
+@pytest.fixture
+def setup(tmp_path, monkeypatch):
+    """A synced sitting with its .seb, a start page that links it, and a Canvas."""
+    from handlers import config
+    config._config_cache.clear()
+    d = _course(tmp_path, quiz=PAST_QUIZ, start_body=f"[Tentafilen]({SITTING}/GM-Tentamen.seb)")
+    (tmp_path / "config.toml").write_text('course_id = 1\ntimezone = "Europe/Stockholm"\n',
+                                          encoding="utf-8")
+    from handlers import dates
+    dates.reset_cache()
+    (tmp_path / "_modules.yml").write_text(f'- "Start.qmd"\n- "{SITTING}"   # tentan\n', encoding="utf-8")
+    save_sync_map(str(tmp_path), {"Start.qmd": {"id": 5},
+                                  f"{SITTING}/seb_start.qmd": {"id": 11},
+                                  f"{SITTING}/tentaquiz.qmd": {"id": 22},
+                                  f"{SITTING}/kvitto.qmd": {"id": 33}})
+    seb = {"quitURL": "https://x/courses/1/pages/seb-quit-k7f3q9xa",
+           "URLFilterRules": [{"action": 1, "expression": "x/courses/1/assignments/22"}]}
+    (d / "GM-Tentamen.seb").write_bytes(plistlib.dumps(seb))
+    course = _Course(_module())
+    monkeypatch.setattr(exam, "_canvas_course", lambda root, cid: course)
+    yield tmp_path, d, course
+    config._config_cache.clear()
+
+
+def _run(monkeypatch, root, *argv, stdin="", tty=False):
+    monkeypatch.setattr(sys, "argv", ["cqs exam", str(root), *argv])
+    stream = io.StringIO(stdin)
+    stream.isatty = lambda: tty
+    monkeypatch.setattr(sys, "stdin", stream)
+    return exam.main()
+
+
+def _published(path):
+    return frontmatter.load(path).metadata["canvas"].get("published")
+
+
+class TestOpen:
+
+    def test_publishes_the_module_its_items_and_the_files(self, setup, monkeypatch, capsys):
+        root, d, course = setup
+        assert _run(monkeypatch, root, "open") == 0
+        assert course.module.published and all(i.published for i in course.module.items)
+        for name in ("seb_start.qmd", "tentaquiz.qmd", "kvitto.qmd"):
+            assert _published(d / name) is True
+        out = capsys.readouterr().out
+        assert "Detect multiple sessions" in out and "cannot download" not in out
+
+    def test_open_twice(self, setup, monkeypatch, capsys):
+        root, _, _ = setup
+        _run(monkeypatch, root, "open")
+        assert _run(monkeypatch, root, "open") == 0
+        assert "published already" in capsys.readouterr().out
+
+    def test_needs_the_seb_file(self, setup, monkeypatch, capsys):
+        root, d, course = setup
+        (d / "GM-Tentamen.seb").unlink()
+        assert _run(monkeypatch, root, "open") == 2
+        assert "cqs exam seb" in capsys.readouterr().err and not course.module.published
+        assert _run(monkeypatch, root, "open", "--force") == 0
+
+    def test_a_stale_seb_file_is_refused(self, setup, monkeypatch, capsys):
+        root, d, course = setup
+        sync_map = load_sync_map(str(root))
+        sync_map[f"{SITTING}/tentaquiz.qmd"] = {"id": 23}            # the quiz was made again
+        save_sync_map(str(root), sync_map)
+        assert _run(monkeypatch, root, "open") == 2
+        assert "another quiz" in capsys.readouterr().err
+
+    def test_not_in_canvas(self, setup, monkeypatch, capsys):
+        root, _, course = setup
+        course.module = None
+        assert _run(monkeypatch, root, "open") == 2
+        assert "Sync first" in capsys.readouterr().err
+
+    def test_warns_when_no_page_links_the_file(self, setup, monkeypatch, capsys):
+        root, _, _ = setup
+        (root / "Start.qmd").write_text('---\ntitle: "Start"\ncanvas:\n  type: page\n---\n', encoding="utf-8")
+        _run(monkeypatch, root, "open")
+        assert "cannot download" in capsys.readouterr().out
+
+
+class TestClose:
+
+    def test_dry_run_changes_nothing(self, setup, monkeypatch, capsys):
+        root, d, course = setup
+        before = (root / "_modules.yml").read_text(encoding="utf-8")
+        assert _run(monkeypatch, root, "close", "--dry-run") == 0
+        assert (root / "_modules.yml").read_text(encoding="utf-8") == before
+        assert not getattr(course.module, "deleted", False)
+        assert "Nothing was changed" in capsys.readouterr().out
+
+    def test_close(self, setup, monkeypatch, capsys):
+        root, d, course = setup
+        assert _run(monkeypatch, root, "close", "--yes") == 0
+        # Canvas: the module and the two pages are gone; the quiz is not touched.
+        assert course.module.deleted and course.pages[11].deleted and course.pages[33].deleted
+        # The quiz is listed alone, the line's comment kept.
+        assert (root / "_modules.yml").read_text(encoding="utf-8") == (
+            f'- "Start.qmd"\n- {SITTING}/tentaquiz.qmd   # tentan\n')
+        sync_map = load_sync_map(str(root))
+        assert f"{SITTING}/tentaquiz.qmd" in sync_map
+        assert f"{SITTING}/seb_start.qmd" not in sync_map and f"{SITTING}/kvitto.qmd" not in sync_map
+        meta = frontmatter.load(d / "tentaquiz.qmd").metadata["canvas"]
+        assert "completion_requirement" not in meta and meta["allowed_attempts"] == 1
+        s, = find_sittings(str(root))
+        assert s.exam.closed and not s.is_module
+        assert load_layout(str(root)).root_items == ["Start.qmd", f"{SITTING}/tentaquiz.qmd"]
+        assert "Remove the link" in capsys.readouterr().out
+
+    def test_after_close_cqs_check_only_asks_to_remove_the_link(self, setup, monkeypatch):
+        from validate_content import validate_path
+        root, _, _ = setup
+        _run(monkeypatch, root, "close", "--yes")
+        problems = course_sitting_problems(str(root), load_layout(str(root)), load_sync_map(str(root)))
+        assert list(problems) == ["Start.qmd"]
+        reports = validate_path(str(root))
+        errors = [(r.path, i.message) for r in reports for i in r.issues if i.level == "ERROR"
+                  and i.message != "quiz has no questions."]          # the test quiz has none
+        assert errors == []
+
+    def test_refused_while_the_quiz_is_open(self, setup, monkeypatch, capsys):
+        root, d, course = setup
+        (d / "tentaquiz.qmd").write_text(QUIZ, encoding="utf-8")       # lock_at 2027-01-15
+        assert _run(monkeypatch, root, "close", "--yes") == 2
+        assert "open until 2027-01-15T12:00" in capsys.readouterr().err
+        assert not getattr(course.module, "deleted", False)
+        assert _run(monkeypatch, root, "close", "--yes", "--force") == 0
+
+    def test_asks_first(self, setup, monkeypatch, capsys):
+        root, _, course = setup
+        assert _run(monkeypatch, root, "close", stdin="no\n", tty=True) == 1
+        assert not getattr(course.module, "deleted", False)
+        assert _run(monkeypatch, root, "close", stdin="close\n", tty=True) == 0
+        assert course.module.deleted
+
+    def test_without_a_terminal_it_needs_yes(self, setup, monkeypatch, capsys):
+        root, _, course = setup
+        assert _run(monkeypatch, root, "close") == 2
+        assert "--yes" in capsys.readouterr().err
+
+    def test_pages_gone_already(self, setup, monkeypatch, capsys):
+        root, _, course = setup
+        course.pages = {}
+        course.module = None
+        assert _run(monkeypatch, root, "close", "--yes") == 0
+        out = capsys.readouterr().out
+        assert "deleted already" in out and "gone from Canvas already" in out
+
+    def test_no_timezone_is_said_plainly(self, setup, monkeypatch, capsys):
+        from handlers import config, dates
+        root, _, course = setup
+        (root / "config.toml").write_text("course_id = 1\n", encoding="utf-8")
+        config._config_cache.clear()
+        dates.reset_cache()
+        assert _run(monkeypatch, root, "close", "--yes") == 2
+        assert "timezone" in capsys.readouterr().err
+        assert not getattr(course.module, "deleted", False)
+
+    def test_closed_twice(self, setup, monkeypatch, capsys):
+        root, _, _ = setup
+        _run(monkeypatch, root, "close", "--yes")
+        assert _run(monkeypatch, root, "close", "--yes") == 2
+        assert "no sitting is open" in capsys.readouterr().err
+        assert _run(monkeypatch, root, "close", SITTING, "--yes") == 2
+        assert "closed already" in capsys.readouterr().err

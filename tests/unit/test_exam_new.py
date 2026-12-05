@@ -143,3 +143,23 @@ class TestRefused:
         (course / "_modules.yml").unlink()
         assert _new(monkeypatch, course, "Tentamen") == 2
         assert "cqs migrate" in capsys.readouterr().err
+
+
+class TestModulesLines:
+    """The two helpers change one line and keep the author's file as written."""
+
+    def test_append_keeps_crlf(self, tmp_path):
+        from handlers.course_layout import append_modules_line
+        (tmp_path / "_modules.yml").write_bytes(b"# x\r\n- A\r\n")
+        assert append_modules_line(str(tmp_path), "Tentamen 2027-01-15")
+        assert (tmp_path / "_modules.yml").read_bytes() == b"# x\r\n- A\r\n- Tentamen 2027-01-15\r\n"
+        assert not append_modules_line(str(tmp_path), "tentamen 2027-01-15")
+
+    def test_replace_a_renamed_module(self, tmp_path):
+        from handlers.course_layout import replace_modules_line
+        (tmp_path / "_modules.yml").write_text("# x\n- Tenta: Tentamen i mekanik  # nu\n- B\n",
+                                               encoding="utf-8")
+        assert replace_modules_line(str(tmp_path), "Tenta", "Tenta/quiz.qmd")
+        assert (tmp_path / "_modules.yml").read_text(encoding="utf-8") == (
+            "# x\n- Tenta/quiz.qmd  # nu\n- B\n")
+        assert not replace_modules_line(str(tmp_path), "Saknas", "x")

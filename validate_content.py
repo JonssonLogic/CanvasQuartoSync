@@ -475,6 +475,11 @@ def _check_naming(report, file_path, content_root, has_canvas_meta):
 
     layout = _layout(content_root) if content_root else None
     if layout is not None and layout.ordered:
+        # A closed exam sitting keeps its pages as the record of the sitting;
+        # only its quiz is synced still (#68).
+        exam = load_module_settings(os.path.dirname(os.path.abspath(file_path))).exam
+        if exam is not None and exam.closed:
+            return
         why = layout.why_excluded(os.path.abspath(file_path))
         if why:
             report.error(f"'{filename}' has canvas metadata but the sync skips it: {why}.")

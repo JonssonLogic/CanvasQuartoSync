@@ -60,6 +60,8 @@ usage: cqs [-C DIR] <command> [options]
                      --publish puts it where Outlook can subscribe to it.
   exam new NAME      Write a new exam sitting folder (Safe Exam Browser). Local only.
   exam seb [SITTING] Write a sitting's Safe Exam Browser file. Reads Canvas.
+  exam open|close    Publish a sitting on exam day; afterwards delete its pages
+                     and module, keeping the quiz. Write to Canvas.
   where             Show which tool, Python and course cqs would use.
 
   -C DIR             Run as if started in DIR.
@@ -207,7 +209,7 @@ def _ics(args, cwd):
 
 def _exam(args, cwd):
     if not args:
-        raise CqsError("usage: cqs exam new|seb ...   ('cqs exam --help' for more)")
+        raise CqsError("usage: cqs exam new|seb|open|close ...   ('cqs exam --help' for more)")
     return 'exam', [_require_root(cwd), *args]
 
 

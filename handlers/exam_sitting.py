@@ -152,9 +152,14 @@ def file_kind(path):
 
 
 def canvas_meta(path):
-    """The ``canvas:`` block of a .qmd, or {}."""
+    """The ``canvas:`` block of a .qmd, or the ``canvas`` object of a .json quiz, or {}."""
     try:
-        meta = (frontmatter.load(path).metadata or {}).get('canvas') or {}
+        if path.lower().endswith('.json'):
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            meta = (data.get('canvas') or {}) if isinstance(data, dict) else {}
+        else:
+            meta = (frontmatter.load(path).metadata or {}).get('canvas') or {}
     except Exception:
         return {}
     return meta if isinstance(meta, dict) else {}
@@ -259,8 +264,10 @@ def find_sitting(root, ref=None, layout=None):
         open_ones = [s for s in sittings if not s.exam.closed]
         if len(open_ones) == 1:
             return open_ones[0]
-        names = ', '.join(f'"{s.dir}"' for s in (open_ones or sittings))
-        raise ExamError(f"name the sitting: {names}")
+        if not open_ones:
+            raise ExamError("no sitting is open. Name the one you mean: "
+                            + ', '.join(f'"{s.dir}"' for s in sittings))
+        raise ExamError("name the sitting: " + ', '.join(f'"{s.dir}"' for s in open_ones))
     want = str(ref).strip().strip('/\\').lower()
     for test in (lambda s: want in (s.dir.lower(), s.name.lower()),
                  lambda s: s.dir.lower().startswith(want) or s.name.lower().startswith(want)):
