@@ -119,6 +119,12 @@ Quiz that uses them with `--force` to fix it in Canvas:
 
 ### Fixes
 
+- **True/false questions in New Quizzes get the right answer.** Every true/false question
+  reached Canvas with *False* as the correct answer, whatever the file said, in `.qmd` and
+  `.json` quizzes alike. The answers are rendered before upload, and the rendered answer
+  lost the text the value was read from. Swedish answers count too: *Sant* and *Rätt* are
+  true, *Falskt* and *Fel* false. An answer that is neither is logged. Resync quizzes with
+  true/false questions to correct them in Canvas.
 - **Files with mixed line endings are edited in place.** Text appended on Windows ends
   its lines in CRLF, even when the file was written with LF. In such a file the Course
   Board's publish toggle wrote a second frontmatter in front of the first instead of

@@ -23,7 +23,7 @@ themed course (MECH201, Mechanics of Materials) that exercises:
 
 import pytest
 
-from tests.e2e.canvas_helpers import new_quiz_settings
+from tests.e2e.canvas_helpers import new_quiz_items, new_quiz_settings
 
 pytestmark = pytest.mark.canvas
 
@@ -321,6 +321,19 @@ class TestNewQuizzes:
     def test_json_new_quiz_exists(self, canvas_course):
         a = _find(canvas_course.get_assignments(), lambda x: "Section Properties" in (x.name or ""))
         assert a is not None, "New Quiz 'Section Properties (JSON New Quiz)' not found"
+
+    # Found by looking at the New Quizzes UI: every true/false question reached
+    # Canvas with False as the answer, because rendering removed the answer
+    # text the value was read from. Both fixture questions are true.
+    @pytest.mark.parametrize("quiz, question", [
+        ("Beam Bending Concepts", "Linear Stress Distribution"),           # .qmd
+        ("Section Properties", "Second Moment of Area"),                   # .json
+    ])
+    def test_true_false_answer_key(self, canvas_course, e2e_credentials, quiz, question):
+        entry = new_quiz_items(canvas_course, e2e_credentials, quiz).get(question)
+        assert entry is not None, f"'{question}' not found in '{quiz}'"
+        assert entry.get("interaction_type_slug") == "true-false"
+        assert (entry.get("scoring_data") or {}).get("value") is True
 
     # #65: each value needs its switch, and the correctness dates their full
     # names; Canvas silently drops what it does not recognise.
