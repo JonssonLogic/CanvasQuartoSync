@@ -623,6 +623,60 @@ def _unlist_from_modules(root, rel):
     return True
 
 
+def _read_lines(path):
+    with open(path, 'r', encoding='utf-8', newline='') as f:
+        text = f.read()
+    nl = '\r\n' if '\r\n' in text else '\n'
+    return text, nl
+
+
+def append_modules_line(root, entry):
+    """Add ``entry`` as the last line of ``_modules.yml``, keeping every comment.
+
+    write_modules rewrites the whole file; this leaves the author's lines as
+    they are. Returns False if the entry is already listed.
+    """
+    path = os.path.join(root, MODULES_FILE)
+    if any(_clean_entry(n).lower() == entry.lower() for n, _ in read_list(path)):
+        return False
+    text, nl = _read_lines(path) if os.path.isfile(path) else (_MODULES_HEADER, '\n')
+    if text and not text.endswith(('\n', '\r')):
+        text += nl
+    with open(path, 'w', encoding='utf-8', newline='') as f:
+        f.write(text + f"- {_quote(entry)}" + nl)
+    return True
+
+
+def replace_modules_line(root, old_entry, new_entry):
+    """Change the line of ``_modules.yml`` that lists ``old_entry`` to ``new_entry``.
+
+    Every other line, comments included, stays as written; a comment at the end
+    of the changed line stays too. Returns False if no line lists ``old_entry``.
+    """
+    path = os.path.join(root, MODULES_FILE)
+    if not os.path.isfile(path):
+        return False
+    text, nl = _read_lines(path)
+    lines = text.split(nl)
+    for i, line in enumerate(lines):
+        m = re.match(r'^(\s*-\s+)(.*)$', line)
+        if not m:
+            continue
+        try:
+            parsed = yaml.safe_load(line.strip())
+        except yaml.YAMLError:
+            parsed = None
+        name, _ = _parse_entry(parsed[0]) if isinstance(parsed, list) and parsed else (None, None)
+        if name is None or _clean_entry(name).lower() != old_entry.lower():
+            continue
+        comment = re.search(r'\s+#.*$', m.group(2))
+        lines[i] = m.group(1) + _quote(new_entry) + (comment.group(0) if comment else '')
+        with open(path, 'w', encoding='utf-8', newline='') as f:
+            f.write(nl.join(lines))
+        return True
+    return False
+
+
 def free_name(directory, filename):
     """``filename``, or ``stem_2.ext``, ``stem_3.ext``... if it is taken."""
     taken = {n.lower() for n in _listdir(directory)}

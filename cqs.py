@@ -58,7 +58,8 @@ usage: cqs [-C DIR] <command> [options]
                      Local only. Try --dry-run first.
   ics                Write schedule.yaml as an .ics calendar file.
                      --publish puts it where Outlook can subscribe to it.
-  exam seb [SITTING] Write an exam sitting's Safe Exam Browser file. Reads Canvas.
+  exam new NAME      Write a new exam sitting folder (Safe Exam Browser). Local only.
+  exam seb [SITTING] Write a sitting's Safe Exam Browser file. Reads Canvas.
   where             Show which tool, Python and course cqs would use.
 
   -C DIR             Run as if started in DIR.
@@ -206,7 +207,7 @@ def _ics(args, cwd):
 
 def _exam(args, cwd):
     if not args:
-        raise CqsError("usage: cqs exam seb [SITTING]   ('cqs exam --help' for more)")
+        raise CqsError("usage: cqs exam new|seb ...   ('cqs exam --help' for more)")
     return 'exam', [_require_root(cwd), *args]
 
 

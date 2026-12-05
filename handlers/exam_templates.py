@@ -1,0 +1,203 @@
+"""The files ``cqs exam new`` writes for a sitting, in Swedish and English (#68).
+
+The start and receipt pages follow the SEB process the design was worked out
+with: students leave SEB through the receipt page, which opens only after the
+quiz is submitted, and show it to the exam supervisor first.
+"""
+
+import secrets
+
+FILE_NAMES = {
+    'swedish': ('seb_start.qmd', 'tentaquiz.qmd', 'kvitto.qmd'),
+    'english': ('seb_start.qmd', 'exam_quiz.qmd', 'receipt.qmd'),
+}
+
+# Control words for the receipt page: short, plain, unlike each other. A
+# number is added, so two sittings rarely share one.
+_WORDS = {
+    'swedish': (
+        'ANKA', 'BJÖRK', 'EKORRE', 'FALK', 'GRAN', 'HAVSÖRN', 'IGELKOTT', 'JÄRV', 'KORP',
+        'LODJUR', 'MÅS', 'NÄKTERGAL', 'ORRE', 'PILFINK', 'RÅDJUR', 'SÄL', 'TRANA', 'UGGLA',
+        'VARG', 'ÄLG', 'BÄVER', 'DUVA', 'FASAN', 'GÖK', 'HARE', 'KRÅKA', 'LÄRKA', 'MURKLA',
+        'NÄSSLA', 'ORMBUNKE', 'PION', 'SALVIA', 'TALL', 'VIDE', 'ASP', 'LIND', 'LÖNN', 'ALM',
+        'HASSEL', 'TIMJAN', 'LAVENDEL', 'KANTARELL', 'BLÅBÄR', 'LINGON', 'HJORTRON',
+    ),
+    'english': (
+        'OTTER', 'FALCON', 'BIRCH', 'MAPLE', 'HERON', 'BADGER', 'LYNX', 'RAVEN', 'WILLOW',
+        'CEDAR', 'PLOVER', 'BEAVER', 'MARTEN', 'SPRUCE', 'THISTLE', 'CLOVER', 'HAZEL', 'LARCH',
+        'ROWAN', 'SPARROW', 'WREN', 'ROBIN', 'MAGPIE', 'PUFFIN', 'ORCHID', 'FERN', 'ASPEN',
+        'ALDER', 'JUNIPER', 'SAGE', 'THYME', 'BASIL', 'QUAIL', 'EGRET', 'IBIS', 'CONDOR',
+        'GECKO', 'WALRUS', 'BISON', 'MOOSE',
+    ),
+}
+
+
+def control_word(language):
+    return f"{secrets.choice(_WORDS[language])} {secrets.randbelow(90) + 10}"
+
+
+def quit_token():
+    """Ten random lowercase letters and digits: this sitting's quit URL."""
+    alphabet = 'abcdefghijkmnpqrstuvwxyz23456789'
+    return ''.join(secrets.choice(alphabet) for _ in range(10))
+
+
+_BOX = ('{style="font-size: 2.5em; font-weight: bold; text-align: center; '
+        'letter-spacing: 0.1em; border: 3px solid #003865; padding: 0.4em; margin: 1em 0;"}')
+
+
+def start_page(language, name, quiz, receipt):
+    if language == 'swedish':
+        return f"""---
+title: "SEB-start: {name}"
+# SEB:s startsida: SEB öppnar den först. Den är modulens första objekt, och
+# ordningskravet låser aldrig det första objektet.
+lang: sv
+canvas:
+  type: page
+  published: false
+---
+
+Du är i Safe Exam Browser. Härifrån når du bara tentan och sidan för inlämnad tenta.
+
+## 1. Öppna tentan
+
+Vänta tills tentavakten säger att tentan börjar. Öppna sedan [tentan]({quiz}).
+
+Lämna in i quizet och bekräfta när du är klar.
+
+## 2. Jag har lämnat in
+
+1. Tryck på huset i SEB:s verktygsfält. Då kommer du tillbaka hit.
+2. Öppna [Jag har lämnat in]({receipt}). Säger Canvas att sidan är låst: vänta en halv
+   minut och ladda om sidan.
+3. Bär fram datorn till tentavakten och visa sidan. Du får gå när vakten har sett den.
+
+## Om något krånglar
+
+Räck upp handen. Starta inte om datorn på egen hand: efter en omstart måste du logga in
+igen.
+"""
+    return f"""---
+title: "SEB start: {name}"
+# SEB's start page: SEB opens it first. It is the module's first item, and
+# sequential order never locks the first item.
+lang: en
+canvas:
+  type: page
+  published: false
+---
+
+You are in Safe Exam Browser. From here you can reach only the exam and the page for a
+submitted exam.
+
+## 1. Open the exam
+
+Wait until the exam supervisor says the exam has started. Then open [the exam]({quiz}).
+
+Submit the quiz and confirm when you are done.
+
+## 2. I have submitted
+
+1. Press the house in SEB's toolbar. That brings you back here.
+2. Open [I have submitted]({receipt}). If Canvas says the page is locked, wait half a
+   minute and reload the page.
+3. Take the computer to the exam supervisor and show the page. You may leave once the
+   supervisor has seen it.
+
+## If something goes wrong
+
+Raise your hand. Do not restart the computer yourself: after a restart you must log in
+again.
+"""
+
+
+def receipt_page(language, name, word):
+    if language == 'swedish':
+        return f"""---
+title: "Inlämnad: {name}"
+# Kvittosidan. Den ligger efter quizet, och ordningskravet håller den låst tills quizet
+# är inlämnat. Synken skriver seb:quit som det här tillfällets egen avslutslänk.
+# Kontrollordet är nytt för varje tillfälle; tentavakten har det på sin lista.
+lang: sv
+canvas:
+  type: page
+  published: false
+---
+
+## Tentan är inlämnad
+
+Bär fram datorn till tentavakten och visa den här sidan. Stäng inte SEB förrän vakten har
+sett sidan.
+
+::: {_BOX}
+{word}
+:::
+
+När vakten har sett sidan: [Avsluta SEB](seb:quit). SEB frågar om du vill avsluta. Svara
+*Ja*.
+"""
+    return f"""---
+title: "Submitted: {name}"
+# The receipt page. It comes after the quiz, and sequential order keeps it locked
+# until the quiz is submitted. The sync writes seb:quit as this sitting's own quit link.
+# The control word is new for every sitting; the exam supervisor has it on their list.
+lang: en
+canvas:
+  type: page
+  published: false
+---
+
+## Your exam is submitted
+
+Take the computer to the exam supervisor and show this page. Do not close SEB until the
+supervisor has seen it.
+
+::: {_BOX}
+{word}
+:::
+
+Once the supervisor has seen the page: [Quit SEB](seb:quit). SEB asks whether you want to
+quit. Answer *Yes*.
+"""
+
+
+QUIZ_HEADER = {
+    'swedish': """# Tentaquizet. Frågorna skrivs under frontmatter, en per block, till exempel:
+#
+#   :::: {.question name="Fråga 1" points_possible="1"}
+#   Frågetexten.
+#
+#   - [x] Rätt svar
+#   - [ ] Fel svar
+#   ::::
+#
+# time_limit är i sekunder. Se användarguiden, "New Quizzes".
+""",
+    'english': """# The exam quiz. Write the questions below the frontmatter, one per block, e.g.:
+#
+#   :::: {.question name="Question 1" points_possible="1"}
+#   The question.
+#
+#   - [x] Right answer
+#   - [ ] Wrong answer
+#   ::::
+#
+# time_limit is in seconds. See the user guide, "New Quizzes".
+""",
+}
+
+
+def module_settings(kind, token, seb_file, also_allow=()):
+    allow = '[' + ', '.join(f'"{a}"' for a in also_allow) + ']'
+    return f"""# An exam sitting under Safe Exam Browser. See the user guide, "Exam sittings".
+# Students go through the module in order: the start page, the quiz, and the receipt
+# page, which stays locked until the quiz is submitted.
+require_sequential_progress: true
+exam:
+  kind: {kind}
+  quit_token: {token}           # makes this sitting's quit URL; leave it as it is
+  seb_file: "{seb_file}"
+  also_allow: {allow}              # more pages SEB may open, e.g. a formula sheet
+  state: open
+"""

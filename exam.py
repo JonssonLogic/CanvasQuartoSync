@@ -1,5 +1,6 @@
 """cqs exam: exam sittings under Safe Exam Browser (#66, #68).
 
+    cqs exam new NAME --date D  write a new sitting folder. Local only.
     cqs exam seb [SITTING]      write the sitting's .seb file. Reads Canvas.
 
 A sitting is one module folder with an exam: block in its _module.yml: a start
@@ -9,6 +10,7 @@ page, the quiz and a receipt page. See the user guide, "Exam sittings".
 import argparse
 import getpass
 import os
+import re
 import sys
 from urllib.parse import urlsplit
 
@@ -199,6 +201,158 @@ def cmd_seb(args):
 
 
 # ---------------------------------------------------------------------------
+# cqs exam new
+# ---------------------------------------------------------------------------
+
+_TIME_RE = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
+_DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+# Settings a new sitting never takes from an earlier one.
+_NOT_COPIED = ('title', 'unlock_at', 'lock_at', 'due_at', 'published', 'completion_requirement')
+
+
+def _time(value, what):
+    if value is None:
+        return None
+    m = _TIME_RE.match(str(value).strip())
+    if not m:
+        raise ExamError(f"{what}: expected a time such as 08:00, got {value!r}")
+    return f"{int(m.group(1)):02d}:{m.group(2)}"
+
+
+def _time_of(stamp):
+    m = re.search(r'[T ](\d{2}:\d{2})', str(stamp or ''))
+    return m.group(1) if m else None
+
+
+def _safe_file_part(text):
+    import unicodedata
+    text = unicodedata.normalize('NFKD', text).encode('ascii', 'ignore').decode()
+    return re.sub(r'[^A-Za-z0-9._-]+', '-', text).strip('-.') or 'exam'
+
+
+def _quiz_text(language, meta, body):
+    import yaml
+    from handlers.exam_templates import QUIZ_HEADER
+    block = yaml.safe_dump({'canvas': meta}, sort_keys=False, allow_unicode=True,
+                           default_flow_style=False)
+    # Dates quoted, as authors write them: unquoted they read as text anyway, but
+    # look like something YAML might turn into a date.
+    block = re.sub(r'^(\s*\w+_at: )([^\'"\n]+)$', r'\1"\2"', block, flags=re.M)
+    return f"---\n{QUIZ_HEADER[language]}{block}---\n" + (body if body else "")
+
+
+def cmd_new(args):
+    from handlers import exam_templates as t
+    from handlers.config import load_config
+    from handlers.course_layout import MODULES_FILE, append_modules_line, write_order
+    root = os.path.abspath(args.content_path)
+    if not os.path.isfile(os.path.join(root, MODULES_FILE)):
+        raise ExamError(f"exam sittings need the course to use order files ({MODULES_FILE}): "
+                        "closing a sitting lists its quiz there. Convert with: cqs migrate")
+    cfg = load_config(root)
+    exam_cfg = cfg.get('exam') or {}
+    language = _language(cfg)
+
+    name = args.name.strip()
+    if args.date:
+        if not _DATE_RE.match(args.date):
+            raise ExamError(f"--date: expected YYYY-MM-DD, got {args.date!r}")
+        if args.date not in name:
+            name = f"{name} {args.date}"
+    if not name or re.search(r'[\\/:*?"<>|]', name) or name.startswith(('.', '_')):
+        raise ExamError(f'"{name}" cannot be a folder name.')
+    folder = os.path.join(root, name)
+    if os.path.exists(folder):
+        raise ExamError(f'"{name}" already exists.')
+
+    earlier, earlier_meta, body = None, {}, ''
+    if args.from_sitting:
+        earlier = find_sitting(root, args.from_sitting)
+        if not earlier.quiz or not earlier.quiz.lower().endswith('.qmd'):
+            raise ExamError(f'--from: "{earlier.dir}" has no .qmd quiz to copy settings from.')
+        import frontmatter
+        post = frontmatter.load(earlier.file(earlier.quiz))
+        earlier_meta = dict((post.metadata or {}).get('canvas') or {})
+        if args.with_questions:
+            body = post.content.strip() + "\n"
+    elif args.with_questions:
+        raise ExamError("--with-questions needs --from: the sitting to copy the questions from.")
+
+    # The command's own option, then the sitting copied from, then config.toml.
+    start = _time(args.start, '--start') or _time_of(earlier_meta.get('unlock_at')) \
+        or _time(exam_cfg.get('start'), '[exam] start')
+    end = _time(args.end, '--end') or _time_of(earlier_meta.get('lock_at')) \
+        or _time(exam_cfg.get('end'), '[exam] end')
+
+    meta = {'type': 'new_quiz', 'title': name, 'published': False}
+    for key, value in earlier_meta.items():
+        if key not in _NOT_COPIED and key not in meta:
+            meta[key] = value
+    meta.setdefault('allowed_attempts', 1)
+    # The writing time is the window, unless the sitting copied from had its own
+    # and no new times were given.
+    if start and end and ('time_limit' not in meta or args.start or args.end):
+        sh, sm = map(int, start.split(':'))
+        eh, em = map(int, end.split(':'))
+        minutes = (eh * 60 + em) - (sh * 60 + sm)
+        if minutes <= 0:
+            raise ExamError(f"the exam ends ({end}) before it starts ({start}).")
+        meta['time_limit'] = minutes * 60
+    if args.date and start:
+        meta['unlock_at'] = f"{args.date}T{start}"
+    if args.date and end:
+        meta['lock_at'] = f"{args.date}T{end}"
+    for key in ('ip_filter', 'calculator_type'):
+        if key in exam_cfg and key not in meta:
+            meta[key] = exam_cfg[key]
+    meta.setdefault('result_view', {'restricted': True})
+    kind = args.kind or ('re-exam' if earlier else 'exam')
+    if kind == 'dry-run':
+        meta['points'] = 0
+    meta['completion_requirement'] = 'must_submit'
+
+    start_file, quiz_file, receipt_file = t.FILE_NAMES[language]
+    code = str(exam_cfg.get('file_prefix') or cfg.get('course_code') or 'exam')
+    seb_file = f"{_safe_file_part(code)}-{_safe_file_part(name)}.seb"
+    word = t.control_word(language)
+    also_allow = list(earlier.exam.also_allow) if earlier else []
+
+    os.makedirs(folder)
+    files = {
+        start_file: t.start_page(language, name, quiz_file, receipt_file),
+        quiz_file: _quiz_text(language, meta, body),
+        receipt_file: t.receipt_page(language, name, word),
+        '_module.yml': t.module_settings(kind, t.quit_token(), seb_file, also_allow),
+    }
+    for file_name, text in files.items():
+        with open(os.path.join(folder, file_name), 'w', encoding='utf-8', newline='\n') as f:
+            f.write(text)
+    write_order(root, name, [start_file, quiz_file, receipt_file])
+    append_modules_line(root, name)
+
+    print(f'Wrote "{name}/", {"an" if kind == "exam" else "a"} {kind} sitting:')
+    print(f"  {start_file:<16} the start page, which SEB opens first")
+    print(f"  {quiz_file:<16} the quiz" + (", with the questions copied" if body else
+                                           ": write the questions here"))
+    print(f"  {receipt_file:<16} the receipt page. Control word: {word} (for the exam supervisor)")
+    print(f"  {'_module.yml':<16} sequential order and the exam: block")
+    print(f"and listed it last in {MODULES_FILE}.")
+    missing = [k for k in ('unlock_at', 'lock_at', 'time_limit') if k not in meta]
+    if missing:
+        print(f"\nThe quiz has no {', '.join(missing)} yet: give --date, --start and --end, or "
+              f"set them in {quiz_file}.")
+    if 'ip_filter' not in meta:
+        print(f"No ip_filter: set one in {quiz_file}, or [exam] ip_filter in config.toml for "
+              f"every sitting.")
+    print("\nNext:\n"
+          f"  1. Write the questions, then: cqs check\n"
+          f"  2. Sync. Everything is unpublished, so students see nothing yet.\n"
+          f"  3. cqs exam seb \"{name}\"   writes the Safe Exam Browser file\n"
+          f"  4. On exam day: cqs exam open \"{name}\"; afterwards: cqs exam close \"{name}\"")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 
 def main():
     parser = argparse.ArgumentParser(prog=os.path.basename(sys.argv[0]) or 'exam', description=__doc__,
@@ -206,7 +360,20 @@ def main():
     parser.add_argument('content_path', help='The course folder')
     sub = parser.add_subparsers(dest='command', required=True)
 
-    p = sub.add_parser('seb', help="Write the sitting's .seb file. Reads Canvas.")
+    p = sub.add_parser('new', help='Write a new sitting folder. Local only.')
+    p.add_argument('name', help='The sitting, e.g. "Tentamen"; --date is added to the folder name')
+    p.add_argument('--date', help='The exam day, YYYY-MM-DD')
+    p.add_argument('--start', help='When the quiz opens, HH:MM ([exam] start in config.toml)')
+    p.add_argument('--end', help='When it closes, HH:MM ([exam] end in config.toml)')
+    p.add_argument('--kind', choices=('exam', 're-exam', 'dry-run'),
+                   help='Default: exam, or re-exam with --from')
+    p.add_argument('--from', dest='from_sitting', metavar='SITTING',
+                   help="Copy the quiz settings of an earlier sitting")
+    p.add_argument('--with-questions', action='store_true',
+                   help='With --from: copy its questions too')
+    p.set_defaults(func=cmd_new)
+
+    p = sub.add_parser('seb',help="Write the sitting's .seb file. Reads Canvas.")
     p.add_argument('sitting', nargs='?', help='Its folder or module name; may be left out '
                                               'when only one sitting is open')
     p.add_argument('--no-password', action='store_true',
