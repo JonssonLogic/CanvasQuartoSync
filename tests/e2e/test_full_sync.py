@@ -378,14 +378,16 @@ _MODULE_ONLY_FILES = {
 }
 
 
-class TestModuleOnlyRecords:
+@pytest.fixture(scope="module")
+def records(synced_modules):
+    """The sync map entries of the subheader and links, after the sync."""
+    from handlers.content_utils import load_sync_map
+    from tests.e2e.conftest import E2E_CONTENT_DIR
+    sync_map = load_sync_map(E2E_CONTENT_DIR)
+    return {rel: sync_map.get(rel) for rel in _MODULE_ONLY_FILES}
 
-    @pytest.fixture(scope="class")
-    def records(self):
-        from handlers.content_utils import load_sync_map
-        from tests.e2e.conftest import E2E_CONTENT_DIR
-        sync_map = load_sync_map(E2E_CONTENT_DIR)
-        return {rel: sync_map.get(rel) for rel in _MODULE_ONLY_FILES}
+
+class TestModuleOnlyRecords:
 
     def test_each_is_recorded_by_its_module_item_id(self, records, synced_modules):
         items = {i.id: i for i in synced_modules["Introduction"].get_module_items()}

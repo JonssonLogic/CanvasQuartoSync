@@ -5,6 +5,18 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 
 ## Unreleased
 
+### Files outside modules on the Course Board (#60)
+
+- **Each file synced outside any module gets a full row** under "Outside modules", like a
+  module item: its sync status, whether it is published, a link to Canvas, Delete, and
+  Diff when Canvas has changed. They used to be a list of names. The count says how many
+  are synced.
+- **The publish toggle works on the page, assignment or quiz itself**, as it is in no
+  module, and writes `published` into the file as module items do. **Pull published
+  state** copies it from Canvas for these files too.
+- **Delete removes the Canvas object, the file and its line in `_modules.yml`.** An
+  uploaded file (a PDF, an image) outside modules has Delete but no publish toggle.
+
 ### Subheaders and external links have a sync status (#46)
 
 - **The Course Board shows them as "In sync", "Local newer" or "Canvas newer"**, not

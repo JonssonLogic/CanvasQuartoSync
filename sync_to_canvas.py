@@ -140,7 +140,11 @@ def _import_single_item(course, content_root: str, item_json: str) -> dict:
 
 
 def _set_published(course, pub_json: str, content_root: str = '') -> dict:
-    """Set published state for a module or module item.
+    """Set published state for a module, a module item, or a file outside modules.
+
+    ``target`` is ``module`` (``module_id``), ``item`` (``module_id``,
+    ``item_id``) or ``content`` (``kind``, ``id``): a page, assignment or quiz
+    in no module, whose state lives on the object itself (#60).
 
     An item's own file gets the same value written into it (``local_path``,
     relative to the content root), or the next sync would undo the toggle.
@@ -188,11 +192,49 @@ def _set_published(course, pub_json: str, content_root: str = '') -> dict:
                     message += f' and written to {local_path}'
             return {'success': True, 'message': message}
 
+        elif target == 'content':
+            # A file outside modules: no module item, so its own object (#60).
+            kind, canvas_id = data.get('kind'), data.get('id')
+            if not canvas_id:
+                return {'success': False, 'error': 'Missing id'}
+            _canvas_content(course, kind, canvas_id, 'edit', published)
+            state = 'published' if published else 'unpublished'
+            message = f'{kind.replace("_", " ").capitalize()} {state}'
+            local_path = data.get('local_path')
+            if local_path and content_root:
+                abs_path = os.path.join(content_root, local_path.replace('/', os.sep))
+                why = write_published(abs_path, published, ('canvas', 'published'))
+                message += (f', but {local_path} was not updated: {why}' if why
+                            else f' and written to {local_path}')
+            return {'success': True, 'message': message}
+
         else:
             return {'success': False, 'error': f'Unknown target: {target}'}
 
     except Exception as e:
         return {'success': False, 'error': str(e)}
+
+
+def _canvas_content(course, kind, canvas_id, action, published=None):
+    """Publish/unpublish (``edit``) or ``delete`` a page, assignment or quiz by id.
+
+    For files outside modules, whose state lives on the object itself (#60).
+    A New Quiz is its assignment, so it goes through the assignments API.
+    """
+    if kind == 'page':
+        obj, field = course.get_page(canvas_id), 'wiki_page'
+    elif kind in ('assignment', 'new_quiz'):
+        obj, field = course.get_assignment(canvas_id), 'assignment'
+    elif kind == 'classic_quiz':
+        obj, field = course.get_quiz(canvas_id), 'quiz'
+    elif kind == 'file' and action == 'delete':
+        obj, field = course.get_file(canvas_id), None
+    else:
+        raise ValueError(f'cannot {action} a {kind or "file of unknown kind"} outside a module')
+    if action == 'delete':
+        obj.delete()
+    else:
+        obj.edit(**{field: {'published': bool(published)}})
 
 
 def _relock_module(course, content_root: str, payload_json: str) -> dict:
@@ -320,6 +362,7 @@ def _delete_items(course, content_root: str, payload_json: str) -> dict:
     """Delete a batch of Canvas items/modules and optionally their local files.
 
     Payload: {"items":[{target,module_id,item_id?,local_path?,local_dir?}, ...]}
+    A file outside modules is {target:"content",kind,id,local_path} (#60).
     """
     try:
         data = json.loads(payload_json)
@@ -368,6 +411,20 @@ def _delete_items(course, content_root: str, payload_json: str) -> dict:
                     forget_synced_dir(content_root, local_dir)
                     if is_ordered(content_root):
                         remove_module(content_root, local_dir)
+                deleted += 1
+
+            elif target == 'content':
+                # A file outside modules: delete its own Canvas object (#60).
+                if entry.get('id'):
+                    _canvas_content(course, entry.get('kind'), entry['id'], 'delete')
+                local_path = entry.get('local_path')
+                if local_path:
+                    abs_p = os.path.join(content_root, local_path.replace('/', os.sep))
+                    if os.path.isfile(abs_p):
+                        os.remove(abs_p)
+                    forget_synced_file(content_root, local_path)
+                    if is_ordered(content_root):
+                        remove_item(content_root, local_path)
                 deleted += 1
 
             elif target == 'local_file':
