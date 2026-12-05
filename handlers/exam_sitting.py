@@ -376,7 +376,7 @@ def sitting_problems(s, sync_map=None):
             p.append(('warning', f"exam: also_allow: {extra} is not a file (paths are relative to "
                                  "the sitting folder)."))
 
-    quiz_id = _mapped_id(sync_map, s.rel(quiz)) if quiz else None
+    quiz_id = mapped_id(sync_map, s.rel(quiz)) if quiz else None
     if quiz_id is not None:
         if not s.exam.seb_file:
             p.append(('warning', "exam: seb_file is not set, so cqs exam seb has nowhere to write "
@@ -400,7 +400,7 @@ def sitting_problems(s, sync_map=None):
     return p
 
 
-def _mapped_id(sync_map, rel):
+def mapped_id(sync_map, rel):
     entry = (sync_map or {}).get(rel) if rel else None
     if isinstance(entry, dict):
         return entry.get('id')

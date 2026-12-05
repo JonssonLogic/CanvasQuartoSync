@@ -185,6 +185,14 @@ class TestVerbs:
         run(["kit", "update"], course / "04_Labs", monkeypatch)
         assert calls[0] == ("init_content_project", ["cqs kit", str(course), "--update"])
 
+    def test_exam_gets_the_root_and_the_sitting_as_written(self, course, calls, monkeypatch):
+        run(["exam", "seb", "Tentamen 2027-01-15"], course / "04_Labs", monkeypatch)
+        assert calls[0] == ("exam", ["cqs exam", str(course), "seb", "Tentamen 2027-01-15"])
+
+    def test_exam_alone_is_refused(self, course, calls, monkeypatch):
+        assert run(["exam"], course, monkeypatch) == 2
+        assert calls == []
+
     def test_kit_without_update_is_refused(self, course, calls, monkeypatch):
         assert run(["kit"], course, monkeypatch) == 2
         assert calls == []
