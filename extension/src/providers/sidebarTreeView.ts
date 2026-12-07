@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 
 // ── Sidebar Tree Views ───────────────────────────────────────────────
 //
-// Three tree views in the sidebar, similar to PlatformIO's layout:
+// Four tree views in the sidebar, similar to PlatformIO's layout:
 //
 //   PROJECT
 //     New Project
@@ -14,11 +14,16 @@ import * as vscode from 'vscode';
 //   SYNC
 //     Sync All Files
 //     Sync Current File
+//     Publish Calendar to Canvas
+//     Publish Calendar to Outlook
 //
 //   TOOLS
 //     Import from Canvas
 //     Diff with Canvas
 //     Open Preview
+//
+//   DOCUMENTATION
+//     Calendar in Outlook
 
 interface ActionItem {
   label: string;
@@ -88,6 +93,16 @@ export function registerSidebarViews(
       icon: 'file-symlink-file',
       command: 'cqs.syncFile',
     },
+    {
+      label: 'Publish Calendar to Canvas',
+      icon: 'calendar',
+      command: 'cqs.publishCalendarToCanvas',
+    },
+    {
+      label: 'Publish Calendar to Outlook',
+      icon: 'calendar',
+      command: 'cqs.publishCalendar',
+    },
   ]);
 
   // TOOLS section
@@ -129,10 +144,20 @@ export function registerSidebarViews(
     },
   ]);
 
+  // DOCUMENTATION section
+  const docsProvider = new ActionTreeProvider([
+    {
+      label: 'Calendar in Outlook',
+      icon: 'book',
+      command: 'cqs.openOutlookHelp',
+    },
+  ]);
+
   context.subscriptions.push(
     vscode.window.registerTreeDataProvider('cqs.projectActions', projectProvider),
     vscode.window.registerTreeDataProvider('cqs.syncActions', syncProvider),
-    vscode.window.registerTreeDataProvider('cqs.toolActions', toolsProvider)
+    vscode.window.registerTreeDataProvider('cqs.toolActions', toolsProvider),
+    vscode.window.registerTreeDataProvider('cqs.docActions', docsProvider)
   );
 
   // Helper commands for the sidebar

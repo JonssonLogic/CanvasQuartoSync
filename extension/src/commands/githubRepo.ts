@@ -26,7 +26,7 @@ interface OrgList {
 const CREATE_SCOPES = ['repo', 'read:org'];
 const INVITE_SCOPES = ['repo', 'read:org', 'admin:org'];
 
-async function githubToken(scopes: string[]): Promise<string | undefined> {
+export async function githubToken(scopes: string[]): Promise<string | undefined> {
   try {
     const session = await vscode.authentication.getSession(
       'github', scopes, { createIfNone: true });
@@ -44,7 +44,7 @@ function originUrl(root: string): Promise<string | undefined> {
   });
 }
 
-function runScript(python: string, args: string[], root: string, token: string):
+export function runScript(python: string, args: string[], root: string, token: string):
     Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     execFile(python, args, {

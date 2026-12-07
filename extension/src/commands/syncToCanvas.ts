@@ -155,7 +155,7 @@ export async function syncFile(
 
 // ── Core sync execution ─────────────────────────────────────────────
 
-async function runSync(
+export async function runSync(
   extensionPath: string,
   singleFile?: string
 ): Promise<void> {

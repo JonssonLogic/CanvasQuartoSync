@@ -571,7 +571,7 @@ def main():
     parser.add_argument("--show-diff", action="store_true", help="Show full diff when using --check-drift.")
     parser.add_argument("--json", action="store_true", help="With --check-drift, print the result as JSON on stdout instead of a human report.")
     parser.add_argument("--exit-code", action="store_true", help="With --check-drift, exit 2 when drift is found. Without it the check reports and exits 0, as git diff does.")
-    parser.add_argument("--only", help="Sync only a specific file (relative path from content dir, e.g. '01_Intro/02_Welcome.qmd').")
+    parser.add_argument("--only", help="Sync only a specific file (relative path from content dir, e.g. '01_Intro/02_Welcome.qmd'). 'schedule.yaml' syncs only the calendar.")
     parser.add_argument("--module-structure", action="store_true", help="Print the Canvas module structure as JSON, reconciled with local files. Reads only, syncs nothing.")
     parser.add_argument("--with-drift", action="store_true", help="With --module-structure: also report whether Canvas has been edited since the last sync. Costs one request per synced item.")
     parser.add_argument("--import-item", help="Import a single Canvas item as JSON: {\"module_dir\":...,\"item_type\":...,\"content_id\":...,\"page_url\":...,\"title\":...,\"published\":...,\"indent\":...,\"external_url\":...}")
@@ -823,8 +823,28 @@ def _renamed_to(content_root, old_path, order_changes):
     return None
 
 
+def _sync_calendar(course, canvas, content_root):
+    """Make the Canvas calendar match schedule.yaml. Returns True if it does."""
+    logger.info("[bold cyan]Starting calendar sync...[/bold cyan]")
+    schedule_path = os.path.join(content_root, "schedule.yaml")
+    try:
+        return CalendarHandler().sync(schedule_path, course, canvas_obj=canvas, content_root=content_root)
+    except FileNotFoundError:
+        logger.warning("No schedule.yaml found at %s", schedule_path)
+    except Exception as e:
+        logger.error("Calendar sync failed: %s", e)
+    return False
+
+
 def _sync_content(args, course, canvas, content_root):
     """Sync one file (--only) or the whole course. Returns the exit code."""
+    # The calendar alone. It is not module content, so nothing below applies.
+    if args.only and os.path.normpath(args.only) == 'schedule.yaml':
+        if not _sync_calendar(course, canvas, content_root):
+            return 1
+        logger.info("[bold green]The calendar in Canvas is up to date.[/bold green]")
+        return 0
+
     handlers = build_handlers()
 
     # The order files follow the folders first, for --only as well: the Course
@@ -856,15 +876,7 @@ def _sync_content(args, course, canvas, content_root):
 
     # Calendar Sync (Opt-in)
     if args.sync_calendar:
-        logger.info("[bold cyan]Starting calendar sync...[/bold cyan]")
-        cal_handler = CalendarHandler()
-        schedule_path = os.path.join(content_root, "schedule.yaml")
-        try:
-            cal_handler.sync(schedule_path, course, canvas_obj=canvas, content_root=content_root)
-        except FileNotFoundError:
-            logger.warning("No schedule.yaml found at %s", schedule_path)
-        except Exception as e:
-            logger.error("Calendar sync failed: %s", e)
+        _sync_calendar(course, canvas, content_root)
     else:
         logger.info("[dim]Skipping calendar sync (use --sync-calendar to enable)[/dim]")
 

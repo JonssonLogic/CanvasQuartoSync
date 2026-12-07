@@ -73,6 +73,20 @@ Quiz that uses them with `--force` to fix it in Canvas:
   requirement Canvas does not offer for that kind of item, and a `_module.yml` or
   `_modules.yml` in the wrong folder.
 
+### The schedule in Canvas, with a button
+
+- **Sync > Publish Calendar to Canvas** syncs `schedule.yaml` and nothing else. In a
+  terminal: `cqs sync --only schedule.yaml`.
+- **The calendar sync now updates and removes events**, also with `--sync-calendar`. A
+  changed event is replaced instead of duplicated. This covers events created from this
+  version on. Older ones, and events added in Canvas, are left alone.
+
+### The schedule in Outlook, with a button
+
+- **Sync > Publish Calendar to Outlook** does what `cqs ics --publish` does and opens the
+  subscription in Outlook. Click it again when `schedule.yaml` has changed.
+- **Documentation > Calendar in Outlook** shows how to subscribe by hand.
+
 ### Import keeps the Canvas editor's formatting
 
 - **Strike-through, underline, text and background colour, fonts and font sizes now

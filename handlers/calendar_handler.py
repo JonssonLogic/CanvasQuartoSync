@@ -1,129 +1,134 @@
+"""schedule.yaml -> Canvas calendar events.
+
+The sync makes Canvas match schedule.yaml, but only for events it created
+itself. Their ids are kept in the sync map under a reserved key, so a changed
+event is replaced and a removed one is deleted, while an event someone added
+in Canvas is never touched.
+"""
+
+import hashlib
+import json
 import os
+
 import yaml
-import datetime
-from canvasapi import Canvas
+
 from handlers.base_handler import BaseHandler
+from handlers.content_utils import load_sync_map, save_sync_map
 from handlers.dates import parse_canvas_utc, resolve_timezone, to_canvas_iso
 from handlers.log import logger
+
+# [{"id": Canvas event id, "hash": what was sent}]. Deliberately not a dict, so
+# readers of the sync map skip it, like MAP_COURSE_KEY.
+MAP_EVENTS_KEY = "_calendar_events"
+
+
+def _text(value):
+    return str(value or '').strip()
+
+
+def _fingerprint(payload):
+    return hashlib.sha1(json.dumps(payload, sort_keys=True).encode('utf-8')).hexdigest()
+
+
+def _same_slot(event, payload):
+    """Same title, start and location: the same event, as a teacher sees it."""
+    return (_text(getattr(event, 'title', '')) == payload['title']
+            and parse_canvas_utc(getattr(event, 'start_at', None)) == parse_canvas_utc(payload['start_at'])
+            and _text(getattr(event, 'location_name', '')) == payload['location_name'])
+
+
+def _same_end(event, payload):
+    return parse_canvas_utc(getattr(event, 'end_at', None)) == parse_canvas_utc(payload['end_at'])
+
+
+def build_payloads(events, course_id, tz):
+    """Every event in schedule.yaml as a Canvas payload, series expanded.
+
+    Times are course-local wall clock. Each occurrence is converted by itself,
+    so a series spanning a DST change keeps its local time.
+    """
+    from ics_export import event_times, occurrences   # the same reading as `cqs ics`
+    payloads = []
+    for date, ev in occurrences(events):
+        start, end = event_times(ev)
+        payloads.append({
+            'context_code': f"course_{course_id}",
+            'title': _text(ev.get('title')) or 'Untitled Event',
+            'start_at': to_canvas_iso(f"{date.isoformat()}T{start}:00", tz, 'time'),
+            'end_at': to_canvas_iso(f"{date.isoformat()}T{end}:00", tz, 'time'),
+            'location_name': _text(ev.get('location')),
+            'description': _text(ev.get('description')),
+        })
+    return payloads
+
 
 class CalendarHandler(BaseHandler):
     def can_handle(self, file_path: str) -> bool:
         return file_path.endswith('schedule.yaml')
 
     def sync(self, file_path: str, course, module=None, canvas_obj=None, content_root=None):
+        """Returns True when everything in schedule.yaml is in Canvas.
+
+        Raises before anything is changed if the schedule cannot be read or
+        Canvas does not list its events.
+        """
         logger.info("[cyan]Processing calendar schedule:[/cyan] %s", os.path.basename(file_path))
 
-        # We need the canvas object to create events with context_code
-        if not canvas_obj:
-            logger.error("    Canvas object required for calendar sync")
-            return
-
-        # 1. Fetch existing events for this course to prevent duplication
-        logger.debug("  Fetching existing calendar events...")
-        try:
-            # Note: we filter by context_code to only get events for this course
-            existing_events = list(canvas_obj.get_calendar_events(
-                context_codes=[f"course_{course.id}"],
-                all_events=True
-            ))
-            logger.debug("    Found %d existing events", len(existing_events))
-        except Exception as e:
-            logger.error("    Failed to fetch existing events: %s", e)
-            existing_events = []
-
         with open(file_path, 'r', encoding='utf-8') as f:
-            data = yaml.safe_load(f)
+            events = (yaml.safe_load(f) or {}).get('events') or []
+        if not events:
+            # Never read as "delete everything": it may be a half-saved file.
+            logger.warning("  No events found in schedule.yaml. Nothing was changed in Canvas.")
+            return True
+        wanted = build_payloads(events, course.id, resolve_timezone(course, content_root))
 
-        events_config = data.get('events', [])
-        if not events_config:
-            logger.warning("  No events found in schedule.yaml")
-            return
+        in_canvas = {e.id: e for e in canvas_obj.get_calendar_events(
+            context_codes=[f"course_{course.id}"], all_events=True)}
+        ours = {r['id']: r['hash'] for r in load_sync_map(content_root).get(MAP_EVENTS_KEY, [])
+                if r['id'] in in_canvas}
+        others = [e for i, e in in_canvas.items() if i not in ours]
 
-        # Event times are course-local wall clock; each occurrence is converted
-        # individually so a series spanning a DST change keeps its local time.
-        tz = resolve_timezone(course, content_root)
-
-        for event_def in events_config:
-            if 'days' in event_def:
-                self._handle_recurring_series(course, event_def, canvas_obj, existing_events, tz)
-            else:
-                self._create_single_event(course, event_def, canvas_obj, existing_events, tz=tz)
-
-    def _create_single_event(self, course, event_data: dict, canvas_obj, existing_events, specific_date=None, tz=None):
-        """
-        Creates a single calendar event if it doesn't already exist.
-        """
-        title = event_data.get('title', 'Untitled Event')
-
-        if specific_date:
-            date_str = specific_date.strftime('%Y-%m-%d')
-        else:
-            date_str = event_data.get('date')
-
-        time_range = event_data.get('time', '12:00-13:00')
-        start_time_str, end_time_str = time_range.split('-')
-
-        start_at = to_canvas_iso(f"{date_str}T{start_time_str.strip()}:00", tz, 'time')
-        end_at = to_canvas_iso(f"{date_str}T{end_time_str.strip()}:00", tz, 'time')
-
-        location = event_data.get('location', '')
-        description = event_data.get('description', '')
-
-        # Duplicate Check: compare Title, Start Instant, and Location.
-        # Canvas always answers in UTC, so we compare the instants we computed
-        # rather than matching local-time substrings against a UTC string.
-        start_instant = parse_canvas_utc(start_at)
-        for ex in existing_events:
-            if ex.title != title:
-                continue
-            if parse_canvas_utc(getattr(ex, 'start_at', None)) != start_instant:
-                continue
-            if location == getattr(ex, 'location_name', ''):
-                logger.debug("    Event already exists: %s on %s (skipping)", title, date_str)
-                return
-
-        event_payload = {
-            'context_code': f"course_{course.id}",
-            'title': title,
-            'start_at': start_at,
-            'end_at': end_at,
-            'location_name': location,
-            'description': description
-        }
-
+        keep, created, failed = set(), {}, 0
         try:
-            new_event = canvas_obj.create_calendar_event(calendar_event=event_payload)
-            logger.info("    [green]Created event:[/green] %s on %s", title, date_str)
-            # Add to local list to prevent duplicates within the same run (e.g. overlapping series)
-            existing_events.append(new_event)
-            return new_event
-        except Exception as e:
-            logger.error("    Failed to create event %s: %s", title, e)
+            for payload in {_fingerprint(p): p for p in wanted}.values():
+                mark = _fingerprint(payload)
+                when = payload['start_at'][:10]
+                same = next((i for i, h in ours.items() if i not in keep and h == mark
+                             and _same_slot(in_canvas[i], payload)
+                             and _same_end(in_canvas[i], payload)), None)
+                if same is not None:
+                    keep.add(same)
+                    continue
+                other = next((e for e in others if _same_slot(e, payload)), None)
+                if other is not None:
+                    if not _same_end(other, payload):
+                        logger.warning(
+                            "    [yellow]%s on %s ends at another time in Canvas.[/yellow] It is not "
+                            "known to be created by this sync, so it was left alone. Delete it in "
+                            "Canvas and publish again to replace it.", payload['title'], when)
+                    continue
+                try:
+                    event = canvas_obj.create_calendar_event(calendar_event=payload)
+                    created[event.id] = mark
+                    logger.info("    [green]Created event:[/green] %s on %s", payload['title'], when)
+                except Exception as e:
+                    failed += 1
+                    logger.error("    Failed to create event %s: %s", payload['title'], e)
 
-    def _handle_recurring_series(self, course, series_def: dict, canvas_obj, existing_events, tz=None):
-        """
-        Generates individual events from a recurrence series.
-        """
-        title = series_def.get('title')
-        start_str = series_def.get('start_date')
-        end_str = series_def.get('end_date')
-        days_of_week = series_def.get('days', [])
-
-        day_map = {"Mon": 0, "Tue": 1, "Wed": 2, "Thu": 3, "Fri": 4, "Sat": 5, "Sun": 6}
-        target_weekdays = [day_map[d] for d in days_of_week if d in day_map]
-
-        start_date = datetime.datetime.strptime(start_str, '%Y-%m-%d')
-        end_date = datetime.datetime.strptime(end_str, '%Y-%m-%d')
-
-        logger.info("  [cyan]Expanding series[/cyan] '%s' from %s to %s...", title, start_str, end_str)
-
-        current_date = start_date
-        count = 0
-        while current_date <= end_date:
-            if current_date.weekday() in target_weekdays:
-                self._create_single_event(course, series_def, canvas_obj, existing_events,
-                                          specific_date=current_date, tz=tz)
-                count += 1
-            current_date += datetime.timedelta(days=1)
-
-        logger.debug("  Processed %d dates for series", count)
+            # Old versions go last, and only when their replacements are in place.
+            for event_id in [i for i in ours if i not in keep] if not failed else []:
+                event = in_canvas[event_id]
+                try:
+                    event.delete()
+                    del ours[event_id]
+                    logger.info("    [yellow]Removed event:[/yellow] %s on %s",
+                                event.title, _text(getattr(event, 'start_at', ''))[:10])
+                except Exception as e:
+                    failed += 1
+                    logger.error("    Failed to remove event %s: %s", event.title, e)
+        finally:
+            # Also after a crash: an event we forget is one we can never update.
+            sync_map = load_sync_map(content_root)
+            sync_map[MAP_EVENTS_KEY] = [{'id': i, 'hash': h} for i, h in sorted({**ours, **created}.items())]
+            save_sync_map(content_root, sync_map)
+        return not failed

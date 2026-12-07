@@ -1,130 +1,164 @@
-"""Calendar events: local wall-clock in, UTC out, and no duplicates.
+"""Calendar events: local wall-clock in, UTC out, and Canvas follows schedule.yaml.
 
-Events used to be sent with a hardcoded ``Z``, so a 10:15 lecture landed at
-12:15 local in summer. Converting them exposed a second problem: the duplicate
-check compared the local time against ``start_at``, which Canvas always returns
-in UTC. These tests pin both.
+The sync may only replace or delete events it created itself. FakeCanvas
+answers like Canvas does: in UTC, whatever was sent.
 """
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
+import yaml
 
-from handlers.calendar_handler import CalendarHandler
+import sync_to_canvas
+from handlers.calendar_handler import MAP_EVENTS_KEY, CalendarHandler, build_payloads
+from handlers.content_utils import load_sync_map, save_sync_map
 from handlers.dates import get_zone
 
 STOCKHOLM = get_zone("Europe/Stockholm")
+COURSE = SimpleNamespace(id=42, time_zone="Europe/Stockholm")
+LECTURE = {'title': 'Lecture', 'date': '2026-08-17', 'time': '10:15-12:00'}
+
+
+class FakeCanvas:
+    def __init__(self):
+        self.events, self.next_id, self.fail = {}, 1, False
+
+    def add(self, **fields):
+        event = SimpleNamespace(id=self.next_id, **fields)
+        event.delete = lambda: self.events.pop(event.id)
+        self.events[event.id] = event
+        self.next_id += 1
+        return event
+
+    def get_calendar_events(self, **kw):
+        return list(self.events.values())
+
+    def create_calendar_event(self, calendar_event):
+        if self.fail:
+            raise RuntimeError("no")
+        fields = dict(calendar_event, location_name=calendar_event['location_name'] or None)
+        return self.add(**fields)
+
+    def titles(self):
+        return sorted(e.title for e in self.events.values())
 
 
 @pytest.fixture
-def handler():
-    return CalendarHandler()
+def canvas():
+    return FakeCanvas()
 
 
 @pytest.fixture
-def course():
-    return SimpleNamespace(id=42, time_zone="Europe/Stockholm")
-
-
-@pytest.fixture
-def canvas_obj():
-    obj = MagicMock()
-    obj.create_calendar_event.return_value = MagicMock()
-    return obj
-
-
-def _payload(canvas_obj):
-    return canvas_obj.create_calendar_event.call_args[1]['calendar_event']
-
-
-def _existing(title, start_at, location=''):
-    """An event as Canvas hands it back: UTC, regardless of what was sent."""
-    return SimpleNamespace(title=title, start_at=start_at, location_name=location)
+def publish(tmp_path, canvas):
+    def run(*events):
+        path = tmp_path / 'schedule.yaml'
+        path.write_text(yaml.safe_dump({'events': list(events)}), encoding='utf-8')
+        return CalendarHandler().sync(str(path), COURSE, canvas_obj=canvas, content_root=str(tmp_path))
+    return run
 
 
 class TestLocalTimeConversion:
 
-    def test_summer_event_uses_cest(self, handler, course, canvas_obj):
-        handler._create_single_event(
-            course, {'title': 'Lecture', 'date': '2026-08-17', 'time': '10:15-12:00'},
-            canvas_obj, [], tz=STOCKHOLM)
-
-        payload = _payload(canvas_obj)
+    def test_summer_event_uses_cest(self):
+        payload, = build_payloads([LECTURE], 42, STOCKHOLM)
         assert payload['start_at'] == '2026-08-17T08:15:00Z'   # +02:00
         assert payload['end_at'] == '2026-08-17T10:00:00Z'
 
-    def test_winter_event_uses_cet(self, handler, course, canvas_obj):
-        handler._create_single_event(
-            course, {'title': 'Lecture', 'date': '2026-11-17', 'time': '10:15-12:00'},
-            canvas_obj, [], tz=STOCKHOLM)
-
-        assert _payload(canvas_obj)['start_at'] == '2026-11-17T09:15:00Z'  # +01:00
-
-    def test_recurring_series_holds_local_time_across_dst(self, handler, course, canvas_obj):
+    def test_recurring_series_holds_local_time_across_dst(self):
         """The clocks change mid-series; 10:15 must stay 10:15 for students."""
-        handler._handle_recurring_series(
-            course,
-            {'title': 'Seminar', 'start_date': '2026-10-19', 'end_date': '2026-11-02',
-             'days': ['Mon'], 'time': '10:15-12:00'},
-            canvas_obj, [], STOCKHOLM)
-
-        starts = [c[1]['calendar_event']['start_at']
-                  for c in canvas_obj.create_calendar_event.call_args_list]
-        # DST ends 2026-10-25, so the offset must change partway through.
-        assert starts == [
+        payloads = build_payloads(
+            [{'title': 'Seminar', 'start_date': '2026-10-19', 'end_date': '2026-11-02',
+              'days': ['Mon'], 'time': '10:15-12:00'}], 42, STOCKHOLM)
+        assert [p['start_at'] for p in payloads] == [
             '2026-10-19T08:15:00Z',   # CEST
             '2026-10-26T09:15:00Z',   # CET
             '2026-11-02T09:15:00Z',   # CET
         ]
 
 
-class TestDuplicateDetection:
+class TestCanvasFollowsTheSchedule:
 
-    def test_skips_event_canvas_already_has(self, handler, course, canvas_obj):
-        existing = [_existing('Lecture', '2026-08-17T08:15:00Z')]
+    def test_publishing_twice_changes_nothing(self, publish, canvas):
+        assert publish(LECTURE)
+        before = dict(canvas.events)
+        assert publish(LECTURE)
+        assert canvas.events == before
 
-        handler._create_single_event(
-            course, {'title': 'Lecture', 'date': '2026-08-17', 'time': '10:15-12:00'},
-            canvas_obj, existing, tz=STOCKHOLM)
+    @pytest.mark.parametrize('change', [
+        {'title': 'Föreläsning'}, {'date': '2026-08-18'}, {'time': '10:15-13:00'},
+        {'location': 'B2'}, {'description': 'Bring a laptop'}])
+    def test_a_changed_event_is_replaced(self, publish, canvas, change):
+        publish(LECTURE)
+        publish({**LECTURE, **change})
+        assert list(canvas.events) == [2]
 
-        canvas_obj.create_calendar_event.assert_not_called()
+    def test_a_removed_event_is_deleted(self, publish, canvas):
+        publish(LECTURE, {**LECTURE, 'title': 'test'})
+        publish(LECTURE)
+        assert canvas.titles() == ['Lecture']
 
-    def test_creates_when_the_time_differs(self, handler, course, canvas_obj):
-        existing = [_existing('Lecture', '2026-08-17T08:15:00Z')]
+    def test_an_event_moved_in_canvas_is_restored(self, publish, canvas):
+        publish(LECTURE)
+        canvas.events[1].start_at = '2026-08-17T06:00:00Z'
+        publish(LECTURE)
+        assert [e.start_at for e in canvas.events.values()] == ['2026-08-17T08:15:00Z']
 
-        handler._create_single_event(
-            course, {'title': 'Lecture', 'date': '2026-08-17', 'time': '14:00-15:00'},
-            canvas_obj, existing, tz=STOCKHOLM)
+    def test_an_event_deleted_in_canvas_comes_back(self, publish, canvas):
+        publish(LECTURE)
+        canvas.events.clear()
+        publish(LECTURE)
+        assert canvas.titles() == ['Lecture']
 
-        canvas_obj.create_calendar_event.assert_called_once()
 
-    def test_creates_when_the_location_differs(self, handler, course, canvas_obj):
-        existing = [_existing('Lecture', '2026-08-17T08:15:00Z', location='A1')]
+class TestOtherPeoplesEvents:
 
-        handler._create_single_event(
-            course, {'title': 'Lecture', 'date': '2026-08-17', 'time': '10:15-12:00',
-                     'location': 'B2'},
-            canvas_obj, existing, tz=STOCKHOLM)
+    def test_are_never_deleted(self, publish, canvas):
+        canvas.add(title='By hand', start_at='2026-08-17T08:15:00Z', end_at=None, location_name='')
+        publish(LECTURE)
+        publish({**LECTURE, 'title': 'New'})
+        assert canvas.titles() == ['By hand', 'New']
 
-        canvas_obj.create_calendar_event.assert_called_once()
+    def test_one_that_matches_is_neither_duplicated_nor_taken_over(self, publish, canvas):
+        canvas.add(title='Lecture', start_at='2026-08-17T08:15:00Z', end_at=None, location_name=None)
+        publish(LECTURE)
+        assert list(canvas.events) == [1]
+        publish({**LECTURE, 'title': 'New'})
+        assert canvas.titles() == ['Lecture', 'New']
 
-    def test_syncing_twice_does_not_duplicate(self, handler, course, canvas_obj):
-        """The regression: a local-time substring never matches a UTC string."""
-        event = {'title': 'Lecture', 'date': '2026-08-17', 'time': '10:15-12:00'}
-        existing = []
 
-        handler._create_single_event(course, event, canvas_obj, existing, tz=STOCKHOLM)
-        # Canvas echoes the stored event back in UTC on the next run.
-        second_run = [_existing('Lecture', _payload(canvas_obj)['start_at'])]
-        canvas_obj.create_calendar_event.reset_mock()
+class TestFailures:
 
-        handler._create_single_event(course, event, canvas_obj, second_run, tz=STOCKHOLM)
-        canvas_obj.create_calendar_event.assert_not_called()
+    def test_old_events_stay_when_a_replacement_fails(self, publish, canvas):
+        publish(LECTURE)
+        canvas.fail = True
+        assert publish({**LECTURE, 'title': 'New'}) is False
+        assert canvas.titles() == ['Lecture']
+        canvas.fail = False
+        publish({**LECTURE, 'title': 'New'})      # still known as ours
+        assert canvas.titles() == ['New']
 
-    def test_malformed_existing_event_does_not_crash(self, handler, course, canvas_obj):
-        handler._create_single_event(
-            course, {'title': 'Lecture', 'date': '2026-08-17', 'time': '10:15-12:00'},
-            canvas_obj, [_existing('Lecture', None)], tz=STOCKHOLM)
+    def test_a_bad_schedule_changes_nothing(self, publish, canvas):
+        publish(LECTURE)
+        with pytest.raises(Exception):
+            publish({**LECTURE, 'title': 'New'}, {'title': 'Bad', 'date': 'soon'})
+        assert canvas.titles() == ['Lecture']
 
-        canvas_obj.create_calendar_event.assert_called_once()
+    def test_an_empty_schedule_deletes_nothing(self, publish, canvas):
+        publish(LECTURE)
+        publish()
+        assert canvas.titles() == ['Lecture']
+
+
+def test_the_rest_of_the_sync_map_is_kept(publish, tmp_path):
+    save_sync_map(str(tmp_path), {'_course_id': 42, 'A/b.qmd': {'id': 7}})
+    publish(LECTURE)
+    sync_map = load_sync_map(str(tmp_path))
+    assert sync_map['A/b.qmd'] == {'id': 7} and len(sync_map[MAP_EVENTS_KEY]) == 1
+
+
+@pytest.mark.parametrize('done, code', [(True, 0), (False, 1)])
+def test_only_schedule_syncs_just_the_calendar(monkeypatch, tmp_path, done, code):
+    monkeypatch.setattr(sync_to_canvas, '_sync_calendar', lambda *a: done)
+    monkeypatch.setattr(sync_to_canvas, '_reconcile_order_files', lambda *a: pytest.fail('content was synced'))
+    args = SimpleNamespace(only='schedule.yaml', sync_calendar=False)
+    assert sync_to_canvas._sync_content(args, COURSE, None, str(tmp_path)) == code

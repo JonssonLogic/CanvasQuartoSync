@@ -6,12 +6,14 @@ import { importFromCanvas } from './commands/importFromCanvas';
 import { diffWithCanvas } from './commands/diffWithCanvas';
 import { purgeCourse } from './commands/purgeCourse';
 import { createGithubRepo, inviteToGithub } from './commands/githubRepo';
+import { publishCalendar, publishCalendarToCanvas } from './commands/publishCalendar';
 import { createStatusBar, updateVisibility, dispose as disposeStatusBar } from './providers/statusBar';
 import { createToggleButtons, registerToggleCommands } from './providers/syncOptions';
 import { registerSidebarViews } from './providers/sidebarTreeView';
 import { openNewProjectPanel } from './providers/newProjectPanel';
 import { openCourseBoard } from './providers/courseBoardPanel';
 import { openCalendar } from './providers/calendarPanel';
+import { openOutlookHelp } from './providers/outlookHelpPanel';
 import { openGradeRollupPanel } from './providers/gradeRollupPanel';
 import { showWelcomeIfNeeded } from './providers/welcomePanel';
 import { registerTerminalPath } from './providers/terminalPath';
@@ -23,7 +25,7 @@ export function activate(context: vscode.ExtensionContext) {
   // cqs in the integrated terminals, without restarting VS Code
   registerTerminalPath(context);
 
-  // Sidebar tree views (Project / Sync / Tools)
+  // Sidebar tree views (Project / Sync / Tools / Documentation)
   registerSidebarViews(context);
 
   // Status bar — main sync button + toggle buttons for flags
@@ -71,6 +73,13 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('cqs.openCalendar', () =>
       openCalendar(context)
     ),
+    vscode.commands.registerCommand('cqs.publishCalendar', () =>
+      publishCalendar(context.extensionPath)
+    ),
+    vscode.commands.registerCommand('cqs.publishCalendarToCanvas', () =>
+      publishCalendarToCanvas(context.extensionPath)
+    ),
+    vscode.commands.registerCommand('cqs.openOutlookHelp', openOutlookHelp),
     vscode.commands.registerCommand('cqs.showGradeRollup', () =>
       openGradeRollupPanel(context.extensionPath)
     ),

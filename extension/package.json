@@ -43,6 +43,10 @@
         {
           "id": "cqs.toolActions",
           "name": "Tools"
+        },
+        {
+          "id": "cqs.docActions",
+          "name": "Documentation"
         }
       ]
     },
@@ -110,6 +114,24 @@
         "title": "Open Calendar",
         "category": "Canvas Quarto Sync",
         "icon": "$(calendar)"
+      },
+      {
+        "command": "cqs.publishCalendarToCanvas",
+        "title": "Publish Calendar to Canvas",
+        "category": "Canvas Quarto Sync",
+        "icon": "$(calendar)"
+      },
+      {
+        "command": "cqs.publishCalendar",
+        "title": "Publish Calendar to Outlook",
+        "category": "Canvas Quarto Sync",
+        "icon": "$(calendar)"
+      },
+      {
+        "command": "cqs.openOutlookHelp",
+        "title": "Help: Calendar in Outlook",
+        "category": "Canvas Quarto Sync",
+        "icon": "$(book)"
       },
       {
         "command": "cqs.showGradeRollup",
