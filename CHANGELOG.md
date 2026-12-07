@@ -87,6 +87,18 @@ Quiz that uses them with `--force` to fix it in Canvas:
   subscription in Outlook. Click it again when `schedule.yaml` has changed.
 - **Documentation > Calendar in Outlook** shows how to subscribe by hand.
 
+### Course Board
+
+- **"Local newer" means the file's content changed.** The board compared timestamps,
+  so a pull, checkout or merge marked every file a colleague had synced as "Local
+  newer", although a sync would skip them. It now compares the same content
+  fingerprint the sync does. Files synced before fingerprints were recorded still go by
+  timestamp until their next sync.
+- **Sync All** next to **+ New Module** opens the same menu as *Sync All Files* in the
+  Sync tab, for the course on the board. The board reads the course again when a full
+  sync ends, also one started from the Sync tab.
+- **"Unknown" is plain grey text**, not a filled badge that looked like a button.
+
 ### Import keeps the Canvas editor's formatting
 
 - **Strike-through, underline, text and background colour, fonts and font sizes now

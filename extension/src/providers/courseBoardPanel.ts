@@ -4,6 +4,7 @@ import { spawn } from 'child_process';
 import { resolvePython, resolveCqsRoot } from '../python/venvResolver';
 import { getCourseRoot, resolveCourseRoot, setCourseRoot } from '../config/configLoader';
 import { diffFileWithCanvas } from '../commands/diffWithCanvas';
+import { onDidFinishSync, showSyncMenu } from '../commands/syncToCanvas';
 import { setSyncing } from './statusBar';
 import {
   rollups, rollupKey, loadRollups, handleRollup, subscribeRollups,
@@ -131,6 +132,9 @@ export async function openCourseBoard(context: vscode.ExtensionContext): Promise
       }
     } else if (msg.type === 'diff') {
       if (msg.localPath) await diffFileWithCanvas(extensionPath, msg.localPath);
+    } else if (msg.type === 'syncAll') {
+      // The Sync tab's Sync All Files, aimed at the course on the board.
+      await showSyncMenu(extensionPath, ws);
     } else if (msg.type === 'refresh') {
       await refreshPanel(extensionPath, !!msg.withDrift);
     } else if (msg.type === 'sync') {
@@ -217,7 +221,9 @@ export async function openCourseBoard(context: vscode.ExtensionContext): Promise
 
   const panel = currentPanel;
   const rollupSub = subscribeRollups((m) => { panel.webview.postMessage(m); });
-  currentPanel.onDidDispose(() => { currentPanel = undefined; rollupSub.dispose(); });
+  // After a full sync, from here or the Sync tab, the statuses are stale.
+  const syncSub = onDidFinishSync(() => { void refreshPanel(extensionPath); });
+  currentPanel.onDidDispose(() => { currentPanel = undefined; rollupSub.dispose(); syncSub.dispose(); });
 
   // Show loading, then fetch and render
   currentPanel.webview.html = wrapHtml('<div class="loading">Reading the course and asking Canvas...</div>');
@@ -974,6 +980,7 @@ function headerButtons(online: boolean): string {
   const off = online ? '' : ' disabled title="Needs a connection to Canvas"';
   return '<div class="header-btns">'
     + '<button class="refresh-btn" onclick="doCreateModule()"' + (online ? ' title="Create a new module in Canvas and a folder for it"' : off) + '>+ New Module</button>'
+    + '<button class="refresh-btn" onclick="doSyncAll()"' + (online ? ' title="Sync the whole course to Canvas: the same menu as Sync All Files in the Sync tab"' : off) + '>Sync All</button>'
     + '<button class="refresh-btn" onclick="checkCanvas()"' + (online ? ' title="Ask Canvas what has changed since the last sync. One request per synced item, so it takes a moment."' : off) + '>Check Canvas</button>'
     + '<button class="refresh-btn secondary" onclick="openConfig()" title="Open config.toml: course id, Canvas address, workflow">Config</button>'
     + '<button class="refresh-btn" onclick="refresh()">Refresh</button>'
@@ -1467,7 +1474,7 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .item .status.check-canvas{background:rgba(255,193,7,0.10);color:#d9a406;font-weight:400}
 .item .status.canvas-only{background:rgba(220,53,69,0.16);color:#ff6b7a}
 .item .status.not-synced{background:rgba(13,110,253,0.16);color:#6ea8fe}
-.item .status.unknown{background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}
+.item .status.unknown{color:var(--vscode-descriptionForeground);font-weight:400;font-style:italic}
 .item .type-badge.not-synced-badge{color:#6ea8fe;opacity:1}
 .item .updated{font-size:10px;color:var(--vscode-descriptionForeground);text-align:right;white-space:nowrap;padding-right:4px}
 .item .local-path{font-size:11px;color:var(--vscode-descriptionForeground);padding-left:10px;padding-right:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;text-align:right}
@@ -1548,6 +1555,7 @@ function openFile(p){vscode.postMessage({type:"openFile",path:p})}
 function refresh(){vscode.postMessage({type:"refresh"})}
 function openUrl(u){vscode.postMessage({type:"openUrl",url:u})}
 function doSync(p){vscode.postMessage({type:"sync",localPath:p})}
+function doSyncAll(){vscode.postMessage({type:"syncAll"})}
 function doSetPublished(d){vscode.postMessage({type:"setPublished",data:d})}
 function doCreateModule(){vscode.postMessage({type:"createModule"})}
 function checkCanvas(){vscode.postMessage({type:"refresh",withDrift:true})}

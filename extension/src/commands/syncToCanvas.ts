@@ -8,6 +8,11 @@ import { syncOptions } from '../providers/syncOptions';
 
 const TERMINAL_NAME = 'Canvas Sync';
 
+// Fires when a sync run ends, however it ends, so a view showing sync state
+// (the Course Board) can read it again.
+const finishedEmitter = new vscode.EventEmitter<void>();
+export const onDidFinishSync = finishedEmitter.event;
+
 // ── Colorize terminal output by log level ────────────────────────────
 
 function colorizeLine(line: string): string {
@@ -54,7 +59,11 @@ function colorizeLine(line: string): string {
 
 // ── Sync menu (shown when clicking the status bar button) ────────────
 
-export async function showSyncMenu(extensionPath: string): Promise<void> {
+/**
+ * The sync menu. `courseRoot` is the course to sync when the caller knows it
+ * (the Course Board does); without it the active editor's course is used.
+ */
+export async function showSyncMenu(extensionPath: string, courseRoot?: string): Promise<void> {
   // Build menu items
   const items: (vscode.QuickPickItem & { id: string })[] = [];
 
@@ -118,18 +127,18 @@ export async function showSyncMenu(extensionPath: string): Promise<void> {
   switch (picked.id) {
     case 'verbose':
       syncOptions.verbose = !syncOptions.verbose;
-      return showSyncMenu(extensionPath);
+      return showSyncMenu(extensionPath, courseRoot);
     case 'force':
       syncOptions.force = !syncOptions.force;
-      return showSyncMenu(extensionPath);
+      return showSyncMenu(extensionPath, courseRoot);
     case 'syncCalendar':
       syncOptions.syncCalendar = !syncOptions.syncCalendar;
-      return showSyncMenu(extensionPath);
+      return showSyncMenu(extensionPath, courseRoot);
     case 'checkDrift':
       syncOptions.checkDrift = !syncOptions.checkDrift;
-      return showSyncMenu(extensionPath);
+      return showSyncMenu(extensionPath, courseRoot);
     case 'syncAll':
-      return runSync(extensionPath, undefined);
+      return runSync(extensionPath, undefined, courseRoot);
     case 'syncFile':
       return runSync(extensionPath, activeFile!.fileName);
   }
@@ -157,7 +166,8 @@ export async function syncFile(
 
 export async function runSync(
   extensionPath: string,
-  singleFile?: string
+  singleFile?: string,
+  courseRoot?: string
 ): Promise<void> {
   // The course is the folder holding the file's config.toml, not the
   // workspace: the workspace may be a parent folder, or not open at all.
@@ -170,7 +180,7 @@ export async function runSync(
   }
   const anchor = singleFile ?? vscode.window.activeTextEditor?.document.fileName;
   const workspaceRoot =
-    (anchor && findCourseRoot(anchor)) || getWorkspaceRoot();
+    courseRoot || (anchor && findCourseRoot(anchor)) || getWorkspaceRoot();
   if (!workspaceRoot) {
     vscode.window.showErrorMessage('No workspace folder open.');
     return;
@@ -251,6 +261,7 @@ export async function runSync(
           killProc();
           writeEmitter.fire(`\x1b[33m⚠ Sync cancelled by user.\x1b[0m\r\n`);
           setSyncing(false);
+          finishedEmitter.fire();
           resolveProgress();
         });
 
@@ -320,6 +331,7 @@ export async function runSync(
                 );
               }
               setSyncing(false);
+              finishedEmitter.fire();
               resolveProgress();
             });
 
@@ -328,6 +340,7 @@ export async function runSync(
                 `\x1b[31mError: ${err.message}\x1b[0m\r\n`
               );
               setSyncing(false);
+              finishedEmitter.fire();
               resolveProgress();
               closeEmitter.fire(1);
             });
