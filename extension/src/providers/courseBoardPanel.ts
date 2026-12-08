@@ -824,6 +824,13 @@ function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/** A full local date and time for a tooltip: 2026-12-08 14:05. */
+function fmtTime(isoStr: string): string {
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return isoStr;
+  return d.toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' });
+}
+
 function relativeTime(isoStr: string): string {
   if (!isoStr) return '';
   const d = new Date(isoStr);
@@ -840,14 +847,19 @@ function relativeTime(isoStr: string): string {
   return d.toLocaleDateString('sv-SE', { month: 'short', day: 'numeric' });
 }
 
+/** A codicon: VS Code's own icon font, so icons follow the theme like text. */
+function ci(name: string): string {
+  return '<i class="codicon codicon-' + name + '"></i>';
+}
+
 const TYPE_ICONS: Record<string, string> = {
-  Page: '&#x1F4C4;',
-  Assignment: '&#x1F4DD;',
-  Quiz: '&#x2753;',
-  File: '&#x1F4CE;',
-  ExternalUrl: '&#x1F517;',
-  ExternalTool: '&#x1F527;',
-  SubHeader: '&#x1F4CC;',
+  Page: 'file',
+  Assignment: 'checklist',
+  Quiz: 'question',
+  File: 'attach',
+  ExternalUrl: 'link',
+  ExternalTool: 'tools',
+  SubHeader: 'pin',
 };
 
 /**
@@ -1012,8 +1024,7 @@ const PROBLEM_ACTIONS: Record<string, { label: string; js: string }[]> = {
 
 function renderBanner(p: Problem): string {
   const level = p.level === 'error' ? 'error' : p.level === 'warning' ? 'warning' : 'info';
-  const icon = level === 'error' ? '&#x26D4;' : level === 'warning' ? '&#x26A0;&#xFE0F;' : '&#x2139;&#xFE0F;';
-  let h = '<div class="banner ' + level + '"><span class="banner-icon">' + icon + '</span><div class="banner-text">';
+  let h = '<div class="banner ' + level + '"><span class="banner-icon">' + ci(level) + '</span><div class="banner-text">';
   h += '<div class="banner-msg">' + esc(p.message) + '</div>';
   if (p.action) h += '<div class="banner-action">' + esc(p.action) + '</div>';
   h += '</div><div class="banner-btns">';
@@ -1080,7 +1091,7 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
   let h = '';
   const isLocalOnly = !!item.local_only;
   const hasLocal = !!item.local_path;
-  const icon = (isLocalOnly || item.offline) ? '&#x1F4C4;' : (TYPE_ICONS[item.type] || '&#x1F4E6;');
+  const icon = ci(TYPE_ICONS[item.type] || ((isLocalOnly || item.offline) ? 'file' : 'package'));
   const excluded = item.included === false;
 
   const status = excluded ? {
@@ -1106,13 +1117,13 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
     titleClick = ' onclick="' + canvasOpen + '" title="' + tip + '"';
   }
   const canvasLink = (hasLocal && canvasOpen)
-    ? '<span class="canvas-link" onclick="event.stopPropagation();' + canvasOpen + '" title="Open in Canvas">&#x2197;</span>'
+    ? '<span class="canvas-link" onclick="event.stopPropagation();' + canvasOpen + '" title="Open in Canvas">' + ci('link-external') + '</span>'
     : '';
   const clickCls = titleClick ? ' clickable' : '';
 
-  // Badge text
-  const badgeText = item.offline ? 'Local' : isLocalOnly ? 'Not synced' : item.type;
-  const badgeCls = (isLocalOnly || item.offline) ? ' not-synced-badge' : '';
+  // The type is the icon's tooltip; there is no type column. Whether it is
+  // in Canvas yet is the status column's job.
+  const typeText = item.type || 'File';
 
   // Build import data for canvas-only items
   const importDataObj = (!hasLocal && !isLocalOnly) ? {
@@ -1145,9 +1156,9 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
     + (draggableRow ? ' draggable="true" data-path="' + safePath + '"' : '')
     + ' data-kind="' + dataKind + '" data-value="' + dataVal.replace(/"/g, '&quot;') + '">';
   h += '<span class="cb-cell"><input type="checkbox" class="item-cb" onclick="event.stopPropagation();onCheckChanged()" data-kind="' + dataKind + '" data-value="' + dataVal.replace(/"/g, '&quot;') + '" data-delete="' + deleteVal.replace(/"/g, '&quot;') + '"></span>';
-  h += '<span class="icon" title="' + esc(badgeText) + '">' + icon + '</span>';
+  h += '<span class="icon" title="' + esc(typeText) + '">' + icon + '</span>';
   // A rollup target carries its button inside the title cell, at the
-  // right edge, so it sits left of the type badge without adding a grid
+  // right edge, so it sits left of the Canvas link without adding a grid
   // column that every other row would have to leave empty.
   const ru = hasLocal ? rollups.get(rollupKey(item.local_path!)) : undefined;
   if (ru) {
@@ -1161,10 +1172,14 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
   // The cell is always there, empty when there is no link, or the cells
   // after it would shift one column left.
   h += '<span class="canvas-cell">' + canvasLink + '</span>';
-  h += '<span class="type-badge' + badgeCls + '">' + badgeText + '</span>';
-  const updatedText = item.updated_at ? relativeTime(item.updated_at) : '';
-  const updatedFull = item.updated_at || '';
-  h += '<span class="updated" title="' + esc(updatedFull) + '">' + updatedText + '</span>';
+  // When this file last went to Canvas. Canvas's own updated_at moves for
+  // publishing and grading too, so it is only in the tooltip.
+  const syncedText = item.last_synced_at ? 'Synced ' + relativeTime(item.last_synced_at) : '';
+  const timeTip = [
+    item.last_synced_at ? 'Last synced: ' + fmtTime(item.last_synced_at) : '',
+    item.updated_at ? 'Canvas last changed: ' + fmtTime(item.updated_at) : '',
+  ].filter(Boolean).join('\n');
+  h += '<span class="updated"' + (timeTip ? ' title="' + esc(timeTip) + '"' : '') + '>' + syncedText + '</span>';
 
   h += '<span class="status ' + status.cls + '" title="' + esc(status.title) + '">'
     + status.text + '</span>';
@@ -1355,10 +1370,10 @@ function renderBody(data: StructureData): string {
     h += '<div class="new-menu hidden" id="new-menu-' + mi + '">';
     const escDir = jsArg(modDir);
     const escName = jsArg(mod.name);
-    h += '<div class="new-menu-item" onclick="doCreateItem(\'' + escDir + '\',\'page\',\'' + escName + '\')">&#x1F4C4; Page</div>';
-    h += '<div class="new-menu-item" onclick="doCreateItem(\'' + escDir + '\',\'assignment\',\'' + escName + '\')">&#x1F4DD; Assignment</div>';
-    h += '<div class="new-menu-item" onclick="doCreateItem(\'' + escDir + '\',\'quiz\',\'' + escName + '\')">&#x2753; Quiz</div>';
-    h += '<div class="new-menu-item" onclick="doCreateItem(\'' + escDir + '\',\'external_url\',\'' + escName + '\')">&#x1F517; External URL</div>';
+    h += '<div class="new-menu-item" onclick="doCreateItem(\'' + escDir + '\',\'page\',\'' + escName + '\')">' + ci('file') + ' Page</div>';
+    h += '<div class="new-menu-item" onclick="doCreateItem(\'' + escDir + '\',\'assignment\',\'' + escName + '\')">' + ci('checklist') + ' Assignment</div>';
+    h += '<div class="new-menu-item" onclick="doCreateItem(\'' + escDir + '\',\'quiz\',\'' + escName + '\')">' + ci('question') + ' Quiz</div>';
+    h += '<div class="new-menu-item" onclick="doCreateItem(\'' + escDir + '\',\'external_url\',\'' + escName + '\')">' + ci('link') + ' External URL</div>';
     h += '</div></div>';
 
     // What the module needs; the old link count is in the tooltip.
@@ -1424,7 +1439,7 @@ function renderBody(data: StructureData): string {
       + '<span style="flex:1">Folders not in the course</span>'
       + '<span class="count">not listed in _modules.yml, so not synced</span></div><div class="side-list">';
     for (const d of unlistedDirs) {
-      h += '<div class="side-row"><span>&#x1F4C1; ' + esc(d) + '</span>'
+      h += '<div class="side-row"><span>' + ci('folder') + ' ' + esc(d) + '</span>'
         + '<button class="action-btn new-btn" onclick="boardOp({op:\'add-module\',dir:\'' + jsArg(d) + '\'})" title="List it in _modules.yml as the last module">Add to course</button></div>';
     }
     h += '</div></div>';
@@ -1449,7 +1464,7 @@ function renderBody(data: StructureData): string {
     h += '<div class="module orphan-module"><div class="module-header"><span style="flex:1">Outside modules</span>'
       + '<span class="count">synced without a module</span></div><div class="side-list">';
     for (const f of data.layout!.root_items) {
-      h += '<div class="side-row"><span class="clickable" onclick="openFile(\'' + jsArg(f) + '\')">&#x1F4C4; ' + esc(f) + '</span>'
+      h += '<div class="side-row"><span class="clickable" onclick="openFile(\'' + jsArg(f) + '\')">' + ci('file') + ' ' + esc(f) + '</span>'
         + (online ? '<button class="action-btn sync-btn" onclick="doSync(\'' + jsArg(f) + '\')">Sync &#x2191;</button>' : '') + '</div>';
     }
     h += '</div></div>';
@@ -1460,11 +1475,19 @@ function renderBody(data: StructureData): string {
   h += '<span id="batch-count">0 selected</span>';
   h += '<button class="action-btn sync-btn" onclick="doBatchSync()" id="batch-sync-btn" style="display:none">Sync selected &#x2191;</button>';
   h += '<button class="action-btn import-btn" onclick="doBatchImport()" id="batch-import-btn" style="display:none">Import selected &#x2193;</button>';
-  h += '<button class="action-btn delete-btn" onclick="doBatchDelete()" id="batch-delete-btn">Delete selected &#x1F5D1;</button>';
+  h += '<button class="action-btn delete-btn" onclick="doBatchDelete()" id="batch-delete-btn">Delete selected ' + ci('trash') + '</button>';
   h += '<button class="action-btn" onclick="clearSelection()">Clear</button>';
   h += '</div>';
 
   return h;
+}
+
+/** The codicon stylesheet, copied into dist/ by esbuild.mjs. */
+function codiconLink(): string {
+  if (!currentPanel || !extContext) return '';
+  const uri = currentPanel.webview.asWebviewUri(
+    vscode.Uri.joinPath(extContext.extensionUri, 'dist', 'codicons', 'codicon.css'));
+  return '<link rel="stylesheet" href="' + uri.toString() + '">';
 }
 
 function wrapHtml(body: string): string {
@@ -1473,6 +1496,7 @@ function wrapHtml(body: string): string {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+${codiconLink()}
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);background:var(--vscode-editor-background);padding:16px 24px;line-height:1.5}
@@ -1493,11 +1517,10 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .pub-badge{font-size:10px;padding:1px 6px;border-radius:3px;font-weight:400}
 .pub-badge.published{background:rgba(25,135,84,0.15);color:#198754}
 .pub-badge.draft{background:rgba(108,117,125,0.15);color:#6c757d}
-/* Columns: checkbox, icon, title, type, updated, path, status, actions.
-   The title keeps a real minimum width; the path column is the one that
-   gives way first (minmax(0,..)), and the breakpoints at the end of this
-   sheet drop updated, path and type in that order on narrow panels. */
-.module-items{padding:4px 0;display:grid;grid-template-columns:22px 24px minmax(160px,1fr) 24px auto 64px auto auto;align-items:center;row-gap:1px;min-height:8px}.module-items.hidden{display:none}
+/* Columns: checkbox, icon, title, Canvas link, synced, status, actions.
+   The title keeps a real minimum width and takes the rest; the breakpoint at
+   the end of this sheet drops the synced time on narrow panels. */
+.module-items{padding:4px 0;display:grid;grid-template-columns:22px 24px minmax(160px,1fr) 24px auto auto auto;align-items:center;row-gap:1px;min-height:8px}.module-items.hidden{display:none}
 .item{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;cursor:default;font-size:13px}
 .item>*{padding:4px 0}
 .item:hover{background:var(--vscode-list-hoverBackground)}
@@ -1518,7 +1541,14 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .banner.error{background:rgba(220,53,69,0.10);border-color:rgba(220,53,69,0.5)}
 .banner.warning{background:rgba(255,193,7,0.10);border-color:rgba(255,193,7,0.5)}
 .banner.info{background:rgba(13,110,253,0.08);border-color:rgba(13,110,253,0.4)}
-.banner-icon{font-size:16px;line-height:1.4}
+.banner-icon{line-height:1.4}
+.banner-icon .codicon{font-size:16px}
+.banner.error .banner-icon{color:var(--vscode-editorError-foreground,#f14c4c)}
+.banner.warning .banner-icon{color:var(--vscode-editorWarning-foreground,#cca700)}
+.banner.info .banner-icon{color:var(--vscode-editorInfo-foreground,#3794ff)}
+.codicon{vertical-align:text-bottom}
+.new-menu-item .codicon,.side-row .codicon{margin-right:4px}
+.action-btn .codicon{font-size:12px}
 .banner-text{flex:1;font-size:13px}
 .banner-msg{font-weight:600}
 .banner-action{color:var(--vscode-descriptionForeground);white-space:pre-line;margin-top:2px}
@@ -1536,12 +1566,13 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .item .title-text[onclick]{cursor:pointer}
 .item .title-text[onclick]:hover{text-decoration:underline}
 .item .canvas-cell{text-align:center;padding-right:8px}
-.canvas-link{cursor:pointer;color:var(--vscode-textLink-foreground,#3794ff);font-size:12px;padding:0 3px;border-radius:3px;opacity:0.55}
+.canvas-link{cursor:pointer;color:var(--vscode-textLink-foreground,#3794ff);padding:1px 3px;border-radius:3px;opacity:0.55;display:inline-flex}
+.canvas-link .codicon{font-size:13px}
 .item:hover .canvas-link{opacity:1}
 .canvas-link:hover{background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,0.1))}
-.item .icon{font-size:14px;text-align:center;padding-left:4px}
+.item .icon{text-align:center;padding-left:4px;color:var(--vscode-icon-foreground,var(--vscode-foreground));display:flex;justify-content:center}
+.item .icon .codicon{font-size:15px}
 .item .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:6px;padding-right:8px}
-.item .type-badge{font-size:10px;padding:0 8px;color:var(--vscode-descriptionForeground);text-align:right;white-space:nowrap;opacity:0.8;justify-self:end}
 /* A status is read, not clicked: coloured text with a dot, no box. Boxes are
    for buttons. Colours come from the theme (the Git decoration colours VS Code
    users already know), so light and high-contrast themes stay readable. */
@@ -1557,8 +1588,7 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .item .status.check-canvas::before,.item .status.unknown::before,.item .status.excluded::before{background:none;border:1px solid currentColor;width:5px;height:5px}
 .item .status.canvas-only{color:var(--vscode-gitDecoration-deletedResourceForeground,#c74e39)}
 .item .status.unknown{color:var(--vscode-descriptionForeground);font-weight:400;font-style:italic}
-.item .type-badge.not-synced-badge{color:#6ea8fe;opacity:1}
-.item .updated{font-size:10px;color:var(--vscode-descriptionForeground);text-align:right;white-space:nowrap;padding-right:4px}
+.item .updated{font-size:11px;color:var(--vscode-descriptionForeground);text-align:right;white-space:nowrap;padding:0 8px}
 .item .actions{display:flex;gap:4px;padding-right:10px;padding-left:6px;justify-self:end}
 .action-btn{background:none;border:1px solid var(--vscode-button-secondaryBackground, #333);color:var(--vscode-foreground);padding:2px 8px;border-radius:3px;cursor:pointer;font-size:11px;white-space:nowrap;display:inline-flex;align-items:center;gap:3px}
 .action-btn:hover{background:var(--vscode-button-secondaryHoverBackground, #444)}
@@ -1618,17 +1648,16 @@ ${ROLLUP_CSS}
 .header-btns{flex-wrap:wrap}
 .module-header{flex-wrap:wrap;row-gap:4px}
 @media (max-width:1000px){
-  .module-items{grid-template-columns:22px 24px minmax(140px,1fr) 24px auto auto auto}
+  .module-items{grid-template-columns:22px 24px minmax(140px,1fr) 24px auto auto}
   .item .updated{display:none}
 }
 @media (max-width:800px){
   body{padding:12px 12px}
-  .module-items{grid-template-columns:22px 24px minmax(120px,1fr) 24px auto auto auto}
+  .module-items{grid-template-columns:22px 24px minmax(120px,1fr) 24px auto auto}
   .stats{flex-wrap:wrap;gap:10px 16px}
 }
 @media (max-width:600px){
   .module-items{grid-template-columns:22px 24px minmax(100px,1fr) 24px auto auto}
-  .item .type-badge{display:none}
   .item .actions{padding-right:6px}
 }
 </style>
