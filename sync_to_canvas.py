@@ -11,10 +11,10 @@ from handlers.log import logger, setup_logging
 from handlers.calendar_handler import CalendarHandler
 from handlers.subheader_handler import SubHeaderHandler
 from handlers.external_link_handler import ExternalLinkHandler
-from handlers.content_utils import canvas_file_name, record_file, upload_file, prune_orphaned_assets, FOLDER_FILES, parse_module_name, is_valid_name, verify_sync_map_course, load_sync_map, save_sync_map, set_sync_identity, write_published, rekey_all_sync_maps, get_sync_map_path
+from handlers.content_utils import canvas_file_name, record_file, upload_file, prune_orphaned_assets, FOLDER_FILES, parse_module_name, is_valid_name, verify_sync_map_course, load_sync_map, save_sync_map, set_sync_identity, rekey_all_sync_maps, get_sync_map_path
 from handlers.single_sync import build_handlers, find_or_create_module, arrange_modules, remove_stale_placements, sync_single_file
 from handlers.course_layout import load_layout, is_ordered, free_name, append_item, add_module, remove_module, remove_item, reconcile_orders
-from handlers.module_structure import fetch_module_structure, pull_published
+from handlers.module_structure import fetch_module_structure, pull_published, write_published_synced
 from handlers.module_settings import ModuleRequirements
 from handlers import __version__, full_version
 from handlers.config import get_api_credentials, get_course_id, load_config, course_id_error
@@ -185,7 +185,7 @@ def _set_published(course, pub_json: str, content_root: str = '') -> dict:
                 keys = ('canvas', 'published')
                 if getattr(item, 'type', '') == 'File' and abs_path.lower().endswith('.qmd'):
                     keys = ('canvas', 'pdf', 'published')
-                why = write_published(abs_path, published, keys)
+                why = write_published_synced(content_root, local_path, published, keys)
                 if why:
                     message += f', but {local_path} was not updated: {why}'
                 else:
@@ -202,8 +202,7 @@ def _set_published(course, pub_json: str, content_root: str = '') -> dict:
             message = f'{kind.replace("_", " ").capitalize()} {state}'
             local_path = data.get('local_path')
             if local_path and content_root:
-                abs_path = os.path.join(content_root, local_path.replace('/', os.sep))
-                why = write_published(abs_path, published, ('canvas', 'published'))
+                why = write_published_synced(content_root, local_path, published)
                 message += (f', but {local_path} was not updated: {why}' if why
                             else f' and written to {local_path}')
             return {'success': True, 'message': message}

@@ -5,6 +5,15 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 
 ## Unreleased
 
+### Publishing no longer makes a file "Local newer"
+
+- **Publishing or unpublishing on the Course Board, or pulling the published state from
+  Canvas, leaves a synced file "In sync".** The new state is written into the file, and
+  that write alone used to make the file differ from its sync record, so it showed
+  "Local newer" and the next sync re-sent content Canvas already had. The record now
+  follows the write when the file was in sync before it. A file with other edits not
+  yet synced stays "Local newer".
+
 ### Files outside modules on the Course Board (#60)
 
 - **Each file synced outside any module gets a full row** under "Outside modules", like a
