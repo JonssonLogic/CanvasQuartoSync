@@ -1208,7 +1208,9 @@ The Course Board is the extension's main view, and opens by itself when a course
 does. It shows every module and item in the order a sync will produce, next to what
 Canvas holds:
 
-*   **Status per item**: in sync, local or Canvas newer, never synced, Canvas only.
+*   **Status per item**, in four words: To sync, Changed in Canvas, Only in Canvas,
+    In sync. A question mark (and a hollow dot) means a guess from timestamps; the
+    tooltip says why.
 *   **Drag to reorder** modules (by the handle) and items (by the row), or drag an item
     into another module. It rewrites `_modules.yml`, `_order.yml` and, for a move, the
     file's folder and the links to it. Nothing reaches Canvas until you sync.

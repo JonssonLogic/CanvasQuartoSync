@@ -872,24 +872,30 @@ const TYPE_ICONS: Record<string, string> = {
  * `title` carries the part that does not fit in two words, including the one
  * honest caveat: without a drift check we know our own file has not changed
  * since we pushed it, but not whether somebody edited it in Canvas.
+ *
+ * The words are four, by what the teacher does next: To sync (press Sync),
+ * Changed in Canvas (look, then sync or import), Only in Canvas (import) and
+ * In sync (nothing). A word with a question mark is a guess from timestamps
+ * or no comparison at all; the tooltip says which. `cls` keeps the finer
+ * state, as the buttons need it.
  */
 function syncStatus(item: ModuleItem): { cls: string; text: string; title: string } {
   if (item.offline) {
     return item.local_only
-      ? { cls: 'not-synced', text: 'Never synced', title: 'Not connected to Canvas. The sync map has no record of this file.' }
-      : { cls: 'unknown', text: 'Synced before', title: 'Not connected to Canvas, so only the local side is known.' };
+      ? { cls: 'not-synced', text: 'To sync', title: 'Never synced: the sync map has no record of this file. (Not connected to Canvas.)' }
+      : { cls: 'unknown', text: 'In sync?', title: 'Synced before. Not connected to Canvas, so only the local side is known.' };
   }
   if (item.local_only) {
     return {
       cls: 'not-synced',
-      text: 'Not synced',
-      title: 'Exists locally, never pushed to Canvas.',
+      text: 'To sync',
+      title: 'New: exists locally, never pushed to Canvas.',
     };
   }
   if (!item.local_path) {
     return {
       cls: 'canvas-only',
-      text: 'Canvas only',
+      text: 'Only in Canvas',
       title: 'Exists in Canvas with no local file. Import it to bring it under source control.',
     };
   }
@@ -900,7 +906,7 @@ function syncStatus(item: ModuleItem): { cls: string; text: string; title: strin
   if (item.canvas_drift === true) {
     return {
       cls: 'canvas-newer',
-      text: 'Canvas newer',
+      text: 'Changed in Canvas',
       title: item.drift_detail
         ? 'Changed in Canvas since the last sync: ' + item.drift_detail + '. Syncing puts the file\'s version back.'
         : 'Canvas content differs from what was last synced. Syncing overwrites it.',
@@ -919,7 +925,7 @@ function syncStatus(item: ModuleItem): { cls: string; text: string; title: strin
   if (item.matches_file === false) {
     return {
       cls: 'differs',
-      text: 'Differs',
+      text: 'To sync',
       title: 'Canvas and the file differ: ' + (item.drift_detail || 'details unknown')
         + '. No sync record says which side changed. Syncing puts the file version in Canvas.',
     };
@@ -939,7 +945,7 @@ function syncStatus(item: ModuleItem): { cls: string; text: string; title: strin
     if (item.canvas_drift == null && canvasTime > syncTime + 60000) {
       return {
         cls: 'check-canvas',
-        text: 'Check Canvas',
+        text: 'Changed in Canvas?',
         title: 'Canvas reports activity since the last sync, but a timestamp '
           + 'moves for publishing and settings changes too, so it may not be the '
           + 'content. Press Check Canvas to compare it properly.',
@@ -955,7 +961,7 @@ function syncStatus(item: ModuleItem): { cls: string; text: string; title: strin
     if (localChanged) {
       return {
         cls: 'local-newer',
-        text: 'Local newer',
+        text: 'To sync',
         title: item.local_changed === true
           ? 'The local file differs from what was last synced. Sync to push it.'
           : 'The local file was modified after the last sync (by timestamp; no '
@@ -978,13 +984,13 @@ function syncStatus(item: ModuleItem): { cls: string; text: string; title: strin
       return { cls: 'in-sync', text: 'In sync', title: 'Timestamps match. Never synced by this tool.' };
     }
     return canvasTime > localTime
-      ? { cls: 'canvas-newer', text: 'Canvas newer', title: 'Canvas is newer than the local file. Never synced by this tool.' }
-      : { cls: 'local-newer', text: 'Local newer', title: 'The local file is newer than Canvas. Never synced by this tool.' };
+      ? { cls: 'canvas-newer', text: 'Changed in Canvas?', title: 'By timestamp, Canvas is newer than the local file. Never synced by this tool, so there is no content to compare.' }
+      : { cls: 'local-newer', text: 'To sync', title: 'By timestamp, the local file is newer than Canvas. Never synced by this tool.' };
   }
 
   return {
     cls: 'unknown',
-    text: 'Unknown',
+    text: 'In sync?',
     title: 'Matched to a local file, but there is nothing to compare: no sync '
       + 'record and no usable Canvas timestamp.',
   };
@@ -1002,9 +1008,9 @@ function needsSummary(items: ModuleItem[]): string {
   const toSync = n('local-newer', 'not-synced', 'differs');
   if (toSync) parts.push(toSync + ' to sync');
   if (n('canvas-newer')) parts.push(n('canvas-newer') + ' changed in Canvas');
-  if (n('check-canvas')) parts.push(n('check-canvas') + ' to check');
+  if (n('check-canvas')) parts.push(n('check-canvas') + ' changed in Canvas?');
   if (n('canvas-only')) parts.push(n('canvas-only') + ' only in Canvas');
-  if (n('unknown')) parts.push(n('unknown') + ' unknown');
+  if (n('unknown')) parts.push(n('unknown') + ' in sync?');
   if (parts.length) return parts.join(' &middot; ');
   return items.length ? 'All in sync' : 'Empty';
 }
@@ -1181,7 +1187,8 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
   ].filter(Boolean).join('\n');
   h += '<span class="updated"' + (timeTip ? ' title="' + esc(timeTip) + '"' : '') + '>' + syncedText + '</span>';
 
-  h += '<span class="status ' + status.cls + '" title="' + esc(status.title) + '">'
+  const guess = status.text.endsWith('?') ? ' guess' : '';
+  h += '<span class="status ' + status.cls + guess + '" title="' + esc(status.title) + '">'
     + status.text + '</span>';
 
   // Action buttons
@@ -1581,11 +1588,12 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .item .status.in-sync{color:var(--vscode-descriptionForeground);font-weight:400}
 .item .status.in-sync::before{opacity:0.5}
 .item .status.local-newer{color:var(--vscode-gitDecoration-addedResourceForeground,#81b88b)}
-.item .status.differs{color:var(--vscode-editorWarning-foreground,#cca700)}
-.item .status.not-synced{color:var(--vscode-textLink-foreground,#3794ff)}
+/* One colour per word: To sync green, Changed in Canvas yellow, Only in Canvas
+   red, In sync grey. A hollow dot marks a guess (the words with "?"). */
+.item .status.not-synced,.item .status.differs{color:var(--vscode-gitDecoration-addedResourceForeground,#81b88b)}
 .item .status.canvas-newer{color:var(--vscode-editorWarning-foreground,#cca700)}
 .item .status.check-canvas{color:var(--vscode-editorWarning-foreground,#cca700);font-weight:400}
-.item .status.check-canvas::before,.item .status.unknown::before,.item .status.excluded::before{background:none;border:1px solid currentColor;width:5px;height:5px}
+.item .status.guess::before,.item .status.excluded::before{background:none;border:1px solid currentColor;width:5px;height:5px}
 .item .status.canvas-only{color:var(--vscode-gitDecoration-deletedResourceForeground,#c74e39)}
 .item .status.unknown{color:var(--vscode-descriptionForeground);font-weight:400;font-style:italic}
 .item .updated{font-size:11px;color:var(--vscode-descriptionForeground);text-align:right;white-space:nowrap;padding:0 8px}
