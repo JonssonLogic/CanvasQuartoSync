@@ -1098,10 +1098,12 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
   let titleClick = '';
   const canvasOpen = item.html_url
     ? 'openUrl(\'' + esc(item.html_url).replace(/'/g, "\\'") + '\')' : '';
+  // The board has no path column: the file's path is the title's tooltip.
   if (hasLocal) {
-    titleClick = ' onclick="openFile(\'' + safePath.replace(/'/g, "\\'") + '\')" title="Open the file"';
+    titleClick = ' onclick="openFile(\'' + safePath.replace(/'/g, "\\'") + '\')" title="' + safePath + '"';
   } else if (canvasOpen) {
-    titleClick = ' onclick="' + canvasOpen + '" title="Open in Canvas"';
+    const tip = item.external_url ? esc(item.external_url) : 'Open in Canvas';
+    titleClick = ' onclick="' + canvasOpen + '" title="' + tip + '"';
   }
   const canvasLink = (hasLocal && canvasOpen)
     ? '<span class="canvas-link" onclick="event.stopPropagation();' + canvasOpen + '" title="Open in Canvas">&#x2197;</span>'
@@ -1150,23 +1152,19 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
   const ru = hasLocal ? rollups.get(rollupKey(item.local_path!)) : undefined;
   if (ru) {
     h += '<span class="title has-rollup"><span class="title-text"' + titleClick + '>' + esc(item.title) + '</span>'
-      + canvasLink
       + '<span class="rollup-ctl" data-rollup="' + esc(rollupKey(item.local_path!)) + '">'
       + renderRollupCtl(ru) + '</span></span>';
   } else {
-    h += '<span class="title has-rollup"><span class="title-text"' + titleClick + '>' + esc(item.title) + '</span>'
-      + canvasLink + '</span>';
+    h += '<span class="title has-rollup"><span class="title-text"' + titleClick + '>' + esc(item.title) + '</span></span>';
   }
+  // The Canvas link has its own column, so the arrows line up row to row.
+  // The cell is always there, empty when there is no link, or the cells
+  // after it would shift one column left.
+  h += '<span class="canvas-cell">' + canvasLink + '</span>';
   h += '<span class="type-badge' + badgeCls + '">' + badgeText + '</span>';
   const updatedText = item.updated_at ? relativeTime(item.updated_at) : '';
   const updatedFull = item.updated_at || '';
   h += '<span class="updated" title="' + esc(updatedFull) + '">' + updatedText + '</span>';
-  const pathText = hasLocal ? esc(item.local_path!) : (item.external_url ? esc(item.external_url) : '');
-  if (hasLocal) {
-    h += '<span class="local-path clickable" title="' + pathText + '" onclick="openFile(\'' + safePath.replace(/'/g, "\\'") + '\')">' + pathText + '</span>';
-  } else {
-    h += '<span class="local-path" title="' + pathText + '">' + pathText + '</span>';
-  }
 
   h += '<span class="status ' + status.cls + '" title="' + esc(status.title) + '">'
     + status.text + '</span>';
@@ -1499,7 +1497,7 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
    The title keeps a real minimum width; the path column is the one that
    gives way first (minmax(0,..)), and the breakpoints at the end of this
    sheet drop updated, path and type in that order on narrow panels. */
-.module-items{padding:4px 0;display:grid;grid-template-columns:22px 24px minmax(160px,1fr) auto 64px minmax(0,260px) auto auto;align-items:center;row-gap:1px;min-height:8px}.module-items.hidden{display:none}
+.module-items{padding:4px 0;display:grid;grid-template-columns:22px 24px minmax(160px,1fr) 24px auto 64px auto auto;align-items:center;row-gap:1px;min-height:8px}.module-items.hidden{display:none}
 .item{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;cursor:default;font-size:13px}
 .item>*{padding:4px 0}
 .item:hover{background:var(--vscode-list-hoverBackground)}
@@ -1537,7 +1535,8 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .side-row:hover{background:var(--vscode-list-hoverBackground)}
 .item .title-text[onclick]{cursor:pointer}
 .item .title-text[onclick]:hover{text-decoration:underline}
-.canvas-link{flex:none;margin-right:auto;cursor:pointer;color:var(--vscode-textLink-foreground,#3794ff);font-size:12px;padding:0 3px;border-radius:3px;opacity:0.55}
+.item .canvas-cell{text-align:center;padding-right:8px}
+.canvas-link{cursor:pointer;color:var(--vscode-textLink-foreground,#3794ff);font-size:12px;padding:0 3px;border-radius:3px;opacity:0.55}
 .item:hover .canvas-link{opacity:1}
 .canvas-link:hover{background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,0.1))}
 .item .icon{font-size:14px;text-align:center;padding-left:4px}
@@ -1560,9 +1559,6 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .item .status.unknown{color:var(--vscode-descriptionForeground);font-weight:400;font-style:italic}
 .item .type-badge.not-synced-badge{color:#6ea8fe;opacity:1}
 .item .updated{font-size:10px;color:var(--vscode-descriptionForeground);text-align:right;white-space:nowrap;padding-right:4px}
-.item .local-path{font-size:11px;color:var(--vscode-descriptionForeground);padding-left:10px;padding-right:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;text-align:right}
-.item .local-path.clickable{cursor:pointer;text-decoration:underline;text-decoration-style:dotted}
-.item .local-path.clickable:hover{color:var(--vscode-textLink-foreground)}
 .item .actions{display:flex;gap:4px;padding-right:10px;padding-left:6px;justify-self:end}
 .action-btn{background:none;border:1px solid var(--vscode-button-secondaryBackground, #333);color:var(--vscode-foreground);padding:2px 8px;border-radius:3px;cursor:pointer;font-size:11px;white-space:nowrap;display:inline-flex;align-items:center;gap:3px}
 .action-btn:hover{background:var(--vscode-button-secondaryHoverBackground, #444)}
@@ -1622,17 +1618,16 @@ ${ROLLUP_CSS}
 .header-btns{flex-wrap:wrap}
 .module-header{flex-wrap:wrap;row-gap:4px}
 @media (max-width:1000px){
-  .module-items{grid-template-columns:22px 24px minmax(140px,1fr) auto minmax(0,200px) auto auto}
+  .module-items{grid-template-columns:22px 24px minmax(140px,1fr) 24px auto auto auto}
   .item .updated{display:none}
 }
 @media (max-width:800px){
   body{padding:12px 12px}
-  .module-items{grid-template-columns:22px 24px minmax(120px,1fr) auto auto auto}
-  .item .local-path{display:none}
+  .module-items{grid-template-columns:22px 24px minmax(120px,1fr) 24px auto auto auto}
   .stats{flex-wrap:wrap;gap:10px 16px}
 }
 @media (max-width:600px){
-  .module-items{grid-template-columns:22px 24px minmax(100px,1fr) auto auto}
+  .module-items{grid-template-columns:22px 24px minmax(100px,1fr) 24px auto auto}
   .item .type-badge{display:none}
   .item .actions{padding-right:6px}
 }
