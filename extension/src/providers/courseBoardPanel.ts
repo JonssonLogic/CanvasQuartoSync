@@ -1166,8 +1166,10 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
     const tip = item.external_url ? esc(item.external_url) : 'Open in Canvas';
     titleClick = ' onclick="' + canvasOpen + '" title="' + tip + '"';
   }
+  // Reachable with Tab, opened with Enter (data-kbd, in the page script).
+  if (titleClick) titleClick += ' tabindex="0" role="link" data-kbd';
   const canvasLink = (hasLocal && canvasOpen)
-    ? '<span class="canvas-link" onclick="event.stopPropagation();' + canvasOpen + '" title="Open in Canvas">' + ci('link-external') + '</span>'
+    ? '<span class="canvas-link" tabindex="0" role="link" data-kbd onclick="event.stopPropagation();' + canvasOpen + '" title="Open in Canvas">' + ci('link-external') + '</span>'
     : '';
   const clickCls = titleClick ? ' clickable' : '';
 
@@ -1382,6 +1384,7 @@ function renderBody(data: StructureData): string {
   // global state, so it stays closed in every course.
   if (ordered && !extContext?.globalState.get<boolean>(HINT_KEY)) {
     h += '<div class="hint"><span>Drag modules by their handle and items by their row to reorder, or into another module to move them. '
+      + 'With the keyboard: Tab to a title or module name, then Alt+Up/Down. '
       + 'Nothing changes in Canvas until the next sync.</span>'
       + '<button class="hint-close" onclick="dismissHint()" title="Hide this hint">' + ci('close') + '</button></div>';
   }
@@ -1408,7 +1411,9 @@ function renderBody(data: StructureData): string {
     // the selection is chosen in the bar at the bottom.
     h += '<input type="checkbox" class="item-cb mod-cb" onclick="event.stopPropagation();onCheckChanged()" data-kind="delete" data-delete="' + modDelData.replace(/"/g, '&quot;') + '" title="Select the module"> ';
     h += '<span class="toggle" id="toggle-' + mi + '" onclick="toggleModule(' + mi + ')">&#9660;</span> ';
-    h += '<span onclick="toggleModule(' + mi + ')" style="flex:1;cursor:pointer">' + esc(mod.name) + '</span>';
+    h += '<span class="mod-name" onclick="toggleModule(' + mi + ')" tabindex="0" role="button" data-kbd'
+      + ' title="Enter opens or closes the module' + (dragMod ? '; Alt+Up/Down moves it' : '') + '"'
+      + ' style="flex:1;cursor:pointer">' + esc(mod.name) + '</span>';
     // The module's state is text, like a row's status; publishing is a
     // button, the same one the rows have.
     if (!hasCanvas && online) {
@@ -1614,6 +1619,10 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .hint-close{background:none;border:none;color:var(--vscode-descriptionForeground);cursor:pointer;padding:1px 3px;border-radius:3px;display:inline-flex;flex:none}
 .hint-close:hover{background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,0.1));color:var(--vscode-foreground)}
 .hint-close .codicon{font-size:12px}
+/* Where the keyboard is: the theme's focus border on everything Tab reaches. */
+[data-kbd]:focus,.filter-chip:focus,.action-btn:focus,.refresh-btn:focus,.hint-close:focus,.filter-clear:focus{outline:none}
+[data-kbd]:focus-visible,.filter-chip:focus-visible,.action-btn:focus-visible,.refresh-btn:focus-visible,.hint-close:focus-visible,.filter-clear:focus-visible,.item-cb:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:1px}
+.item .title-text[data-kbd]:focus-visible{outline-offset:-1px}
 .header-btns{display:flex;gap:8px}
 .refresh-btn:disabled{opacity:0.45;cursor:default}
 /* A theme that leaves the secondary colours undefined would leave these as bare
@@ -1786,8 +1795,71 @@ function saveView(){
     if(items&&items.classList.contains('hidden'))collapsed.push(m.getAttribute('data-key'));
   });
   document.querySelectorAll('.item-cb:checked').forEach(function(cb){selected.push(cb.getAttribute('data-delete'))});
-  vscode.setState({scroll:window.scrollY,collapsed:collapsed,selected:selected,filter:boardFilter,query:boardQuery});
+  vscode.setState({scroll:window.scrollY,collapsed:collapsed,selected:selected,filter:boardFilter,query:boardQuery,focus:focusKey()});
 }
+
+// ── Keyboard ──
+// Titles, Canvas links and module names take Tab; Enter or Space opens them.
+// Alt+Up/Down moves the focused row within its module, or the focused module
+// among the modules, through the same board edit as a drop. The page is drawn
+// again after it, so where the focus was is kept in the state and put back.
+function focusKey(){
+  var el=document.activeElement;
+  if(!el||!el.closest)return null;
+  var row=el.closest('.item');
+  if(row){var cb=row.querySelector('.item-cb');return cb?{row:cb.getAttribute('data-delete'),link:el.classList.contains('canvas-link')}:null;}
+  var mod=el.closest('.module[data-key]');
+  if(mod&&el.closest('.module-header'))return {mod:mod.getAttribute('data-key')};
+  return null;
+}
+function restoreFocus(k){
+  if(!k)return;
+  var el=null;
+  if(k.row){
+    document.querySelectorAll('.item .item-cb').forEach(function(cb){
+      if(!el&&cb.getAttribute('data-delete')===k.row){
+        var row=cb.closest('.item');
+        el=(k.link&&row.querySelector('.canvas-link'))||row.querySelector('.title-text[data-kbd]')||cb;
+      }
+    });
+  }else if(k.mod){
+    document.querySelectorAll('.module[data-key]').forEach(function(m){
+      if(!el&&m.getAttribute('data-key')===k.mod)el=m.querySelector('.mod-name');
+    });
+  }
+  if(el)el.focus({preventScroll:true});
+}
+document.addEventListener('keydown',function(e){
+  var el=document.activeElement;
+  if(!el||!el.closest)return;
+  if((e.key==='Enter'||e.key===' ')&&el.hasAttribute('data-kbd')){e.preventDefault();el.click();return;}
+  if(!e.altKey||(e.key!=='ArrowUp'&&e.key!=='ArrowDown'))return;
+  if(document.body.classList.contains('filtering'))return;
+  var up=e.key==='ArrowUp';
+  var row=el.closest('.item.drag-item');
+  if(row){
+    var c=row.parentElement,rows=dragRows(c),i=rows.indexOf(row),j=i+(up?-1:1);
+    e.preventDefault();
+    if(j<0||j>=rows.length)return;
+    if(up)c.insertBefore(row,rows[j]);else c.insertBefore(row,rows[j].nextElementSibling);
+    el.focus({preventScroll:true});
+    saveView();
+    boardOp({op:'move-item',path:row.getAttribute('data-path'),to_dir:c.getAttribute('data-dir'),index:j});
+    return;
+  }
+  var hdr=el.closest('.module-header');
+  var mod=hdr&&hdr.parentElement;
+  if(mod&&mod.getAttribute('data-inlayout')==='1'){
+    var mods=layoutModules(),mi=mods.indexOf(mod),mj=mi+(up?-1:1);
+    e.preventDefault();
+    if(mj<0||mj>=mods.length)return;
+    var p=mod.parentElement;
+    if(up)p.insertBefore(mod,mods[mj]);else p.insertBefore(mod,mods[mj].nextElementSibling);
+    el.focus({preventScroll:true});
+    saveView();
+    boardOp({op:'move-module',dir:mod.getAttribute('data-dir'),index:mj});
+  }
+});
 
 // ── Filters and search ──
 // A filter shows one status group; the search matches every word against
@@ -2043,6 +2115,7 @@ ${ROLLUP_SCRIPT}
     onCheckChanged();
   }
   window.scrollTo(0,st.scroll||0);
+  restoreFocus(st.focus);
   restoring=false;
   saveView();
 })();
