@@ -391,7 +391,14 @@ async function handleConvert(extensionPath: string): Promise<void> {
   await refreshPanel(extensionPath);
 }
 
-async function handleSetPublished(extensionPath: string, data: Record<string, unknown>): Promise<void> {
+/**
+ * Publish or unpublish, then offer Undo.
+ *
+ * The toggle sits in a row of other buttons, and a click on it goes straight
+ * to students. Undo sends the opposite state through the same path, so the
+ * file is written back too; it is not offered again for the undo itself.
+ */
+async function handleSetPublished(extensionPath: string, data: Record<string, unknown>, undoable = true): Promise<void> {
   const ws = getCourseRoot();
   if (!ws) return;
   const pythonPath = resolvePython();
@@ -416,7 +423,16 @@ async function handleSetPublished(extensionPath: string, data: Record<string, un
     try {
       const res = JSON.parse(jsonLine.trim().replace('PUBLISH_RESULT_JSON:', ''));
       if (res.success) {
-        vscode.window.showInformationMessage(res.message);
+        if (undoable && typeof data.published === 'boolean') {
+          // Not awaited: the board redraws now, while the notification waits.
+          void vscode.window.showInformationMessage(res.message, 'Undo').then((pick) => {
+            if (pick === 'Undo') {
+              void handleSetPublished(extensionPath, { ...data, published: !data.published }, false);
+            }
+          });
+        } else {
+          vscode.window.showInformationMessage(res.message);
+        }
       } else {
         vscode.window.showErrorMessage('Publish failed: ' + res.error);
       }
@@ -1073,17 +1089,24 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
     title: 'Matched to a local file that the course layout does not include, so a sync leaves it alone. '
       + 'Add it to the module to keep it in sync.',
   } : syncStatus(item);
-  const clickCls = item.html_url ? ' clickable' : '';
   const safePath = hasLocal ? esc(item.local_path!.replace(/\\/g, '/')) : '';
   const draggableRow = ordered && inLayout && hasLocal && !excluded
     && localDir !== '' && item.local_path!.split('/')[0] === localDir;
-  // Title links to Canvas, or to the file when there is no Canvas item
+  // The title always opens the file, the way a file name does everywhere else
+  // in VS Code. Canvas has its own link next to it; a row with no file opens
+  // Canvas from the title, as that is all there is.
   let titleClick = '';
-  if (item.html_url) {
-    titleClick = ' onclick="openUrl(\'' + esc(item.html_url).replace(/'/g, "\\'") + '\')"';
-  } else if (hasLocal) {
-    titleClick = ' onclick="openFile(\'' + safePath.replace(/'/g, "\\'") + '\')"';
+  const canvasOpen = item.html_url
+    ? 'openUrl(\'' + esc(item.html_url).replace(/'/g, "\\'") + '\')' : '';
+  if (hasLocal) {
+    titleClick = ' onclick="openFile(\'' + safePath.replace(/'/g, "\\'") + '\')" title="Open the file"';
+  } else if (canvasOpen) {
+    titleClick = ' onclick="' + canvasOpen + '" title="Open in Canvas"';
   }
+  const canvasLink = (hasLocal && canvasOpen)
+    ? '<span class="canvas-link" onclick="event.stopPropagation();' + canvasOpen + '" title="Open in Canvas">&#x2197;</span>'
+    : '';
+  const clickCls = titleClick ? ' clickable' : '';
 
   // Badge text
   const badgeText = item.offline ? 'Local' : isLocalOnly ? 'Not synced' : item.type;
@@ -1127,10 +1150,12 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
   const ru = hasLocal ? rollups.get(rollupKey(item.local_path!)) : undefined;
   if (ru) {
     h += '<span class="title has-rollup"><span class="title-text"' + titleClick + '>' + esc(item.title) + '</span>'
+      + canvasLink
       + '<span class="rollup-ctl" data-rollup="' + esc(rollupKey(item.local_path!)) + '">'
       + renderRollupCtl(ru) + '</span></span>';
   } else {
-    h += '<span class="title"' + titleClick + '>' + esc(item.title) + '</span>';
+    h += '<span class="title has-rollup"><span class="title-text"' + titleClick + '>' + esc(item.title) + '</span>'
+      + canvasLink + '</span>';
   }
   h += '<span class="type-badge' + badgeCls + '">' + badgeText + '</span>';
   const updatedText = item.updated_at ? relativeTime(item.updated_at) : '';
@@ -1168,7 +1193,7 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
         + pubTarget + ',published:' + togglePub
         // The file is written too, so the next sync keeps the new state.
         + (hasLocal ? ',local_path:\'' + safePath.replace(/'/g, "\\'") + '\'' : '')
-        + '})" title="' + pubTitle + '">'
+        + '},this)" title="' + pubTitle + '">'
         + (item.published ? 'Published' : 'Draft') + '</button>';
     }
     // Only offered where Canvas is known to differ. Everywhere else it
@@ -1510,7 +1535,11 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .side-list{padding:4px 0}
 .side-row{display:flex;justify-content:space-between;align-items:center;padding:4px 14px;font-size:13px}
 .side-row:hover{background:var(--vscode-list-hoverBackground)}
-.item.clickable{cursor:pointer}
+.item .title-text[onclick]{cursor:pointer}
+.item .title-text[onclick]:hover{text-decoration:underline}
+.canvas-link{flex:none;margin-right:auto;cursor:pointer;color:var(--vscode-textLink-foreground,#3794ff);font-size:12px;padding:0 3px;border-radius:3px;opacity:0.55}
+.item:hover .canvas-link{opacity:1}
+.canvas-link:hover{background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,0.1))}
 .item .icon{font-size:14px;text-align:center;padding-left:4px}
 .item .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:6px;padding-right:8px}
 .item .type-badge{font-size:10px;padding:0 8px;color:var(--vscode-descriptionForeground);text-align:right;white-space:nowrap;opacity:0.8;justify-self:end}
@@ -1542,6 +1571,11 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .action-btn.sync-btn{border-color:#198754;color:#75b798}
 .action-btn.sync-btn:hover{background:rgba(25,135,84,0.15)}
 .item .action-btn.sync-btn.quiet{visibility:hidden}
+.item.busy .action-btn.sync-btn{visibility:visible}
+.item.busy{opacity:0.7}
+.action-btn:disabled{cursor:default}
+.spin{width:9px;height:9px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;animation:cqs-spin 0.8s linear infinite}
+@keyframes cqs-spin{to{transform:rotate(360deg)}}
 .item:hover .action-btn.sync-btn.quiet,.item .action-btn.sync-btn.quiet:focus{visibility:visible}
 body.has-batch{padding-bottom:64px}
 .action-btn.diff-btn{border-color:#ffc107;color:#ffc107}
@@ -1578,7 +1612,8 @@ body.has-batch{padding-bottom:64px}
 .batch-bar.hidden{display:none}
 #batch-count{font-weight:600;min-width:90px}
 .item .title.has-rollup{display:flex;align-items:center;gap:8px;min-width:0}
-.item .title-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .title-text{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .title.has-rollup .rollup-ctl{margin-left:auto}
 .rollup-summary{grid-column:1/-1;padding:2px 10px 8px 52px;font-size:12px}
 ${ROLLUP_CSS}
 /* Narrow panels. Rows are subgrid and auto-placed, so a hidden cell must
@@ -1630,9 +1665,23 @@ window.addEventListener('scroll',function(){clearTimeout(scrollTimer);scrollTime
 function openFile(p){vscode.postMessage({type:"openFile",path:p})}
 function refresh(){vscode.postMessage({type:"refresh"})}
 function openUrl(u){vscode.postMessage({type:"openUrl",url:u})}
-function doSync(p){vscode.postMessage({type:"sync",localPath:p})}
+// The board is drawn again when the work is done, which clears these marks.
+function markBusy(paths,label){
+  document.querySelectorAll('.item[data-kind="sync"]').forEach(function(r){
+    if(paths.indexOf(r.getAttribute('data-value'))<0)return;
+    r.classList.add('busy');
+    var b=r.querySelector('.sync-btn');
+    if(b){b.disabled=true;b.innerHTML='<span class="spin"></span>'+(label||'Sync');}
+  });
+}
+function markButtonBusy(b,label){
+  if(!b)return;
+  b.disabled=true;b.innerHTML='<span class="spin"></span>'+label;
+  var r=b.closest('.item');if(r)r.classList.add('busy');
+}
+function doSync(p){markBusy([p]);vscode.postMessage({type:"sync",localPath:p})}
 function doSyncAll(){vscode.postMessage({type:"syncAll"})}
-function doSetPublished(d){vscode.postMessage({type:"setPublished",data:d})}
+function doSetPublished(d,b){if(b&&b.tagName==='BUTTON')markButtonBusy(b,d.published?'Publishing':'Unpublishing');vscode.postMessage({type:"setPublished",data:d})}
 function doCreateModule(){vscode.postMessage({type:"createModule"})}
 function checkCanvas(){vscode.postMessage({type:"refresh",withDrift:true})}
 function doDiff(p){vscode.postMessage({type:"diff",localPath:p})}
@@ -1662,7 +1711,7 @@ function boardOp(op){vscode.postMessage({type:"boardOp",op:op})}
 function doSyncModule(mi){
   var el=document.querySelector('.module-sync-data[data-mi="'+mi+'"]');
   if(!el)return;
-  try{vscode.postMessage({type:"batchSync",paths:JSON.parse(el.getAttribute('data-paths'))});}catch(e){console.error(e)}
+  try{var ps=JSON.parse(el.getAttribute('data-paths'));markBusy(ps);vscode.postMessage({type:"batchSync",paths:ps});}catch(e){console.error(e)}
 }
 
 // ── Drag and drop ──
@@ -1780,6 +1829,7 @@ function doBatchSync(){
   var cbs=document.querySelectorAll('.item-cb:checked[data-kind="sync"]');
   var paths=[];cbs.forEach(function(cb){paths.push(cb.dataset.value);});
   if(paths.length===0)return;
+  markBusy(paths);
   vscode.postMessage({type:"batchSync",paths:paths});
   clearSelection();
 }
