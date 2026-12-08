@@ -941,6 +941,25 @@ function syncStatus(item: ModuleItem): { cls: string; text: string; title: strin
   };
 }
 
+/**
+ * What a group of rows needs, in words: "2 to sync · 1 changed in Canvas".
+ * The old "4/4 synced" counted rows matched to a file, and sat above rows that
+ * said "Local newer". The rows' own statuses are the source here.
+ */
+function needsSummary(items: ModuleItem[]): string {
+  const cls = items.map(i => i.included === false ? 'excluded' : syncStatus(i).cls);
+  const n = (...c: string[]) => cls.filter(x => c.includes(x)).length;
+  const parts: string[] = [];
+  const toSync = n('local-newer', 'not-synced');
+  if (toSync) parts.push(toSync + ' to sync');
+  if (n('canvas-newer')) parts.push(n('canvas-newer') + ' changed in Canvas');
+  if (n('check-canvas')) parts.push(n('check-canvas') + ' to check');
+  if (n('canvas-only')) parts.push(n('canvas-only') + ' only in Canvas');
+  if (n('unknown')) parts.push(n('unknown') + ' unknown');
+  if (parts.length) return parts.join(' &middot; ');
+  return items.length ? 'All in sync' : 'Empty';
+}
+
 /** Button label and what it does, for the actions a problem can offer. */
 const PROBLEM_ACTIONS: Record<string, { label: string; js: string }[]> = {
   no_config: [{ label: 'Open config.toml', js: 'openConfig()' }, { label: 'Retry', js: 'refresh()' }],
@@ -978,12 +997,13 @@ function renderFatal(message: string): string {
 
 function headerButtons(online: boolean): string {
   const off = online ? '' : ' disabled title="Needs a connection to Canvas"';
+  // One primary button: Sync All is what the board is for. The rest are secondary.
   return '<div class="header-btns">'
-    + '<button class="refresh-btn" onclick="doCreateModule()"' + (online ? ' title="Create a new module in Canvas and a folder for it"' : off) + '>+ New Module</button>'
+    + '<button class="refresh-btn secondary" onclick="doCreateModule()"' + (online ? ' title="Create a new module in Canvas and a folder for it"' : off) + '>+ New Module</button>'
     + '<button class="refresh-btn" onclick="doSyncAll()"' + (online ? ' title="Sync the whole course to Canvas: the same menu as Sync All Files in the Sync tab"' : off) + '>Sync All</button>'
-    + '<button class="refresh-btn" onclick="checkCanvas()"' + (online ? ' title="Ask Canvas what has changed since the last sync. One request per synced item, so it takes a moment."' : off) + '>Check Canvas</button>'
+    + '<button class="refresh-btn secondary" onclick="checkCanvas()"' + (online ? ' title="Ask Canvas what has changed since the last sync. One request per synced item, so it takes a moment."' : off) + '>Check Canvas</button>'
     + '<button class="refresh-btn secondary" onclick="openConfig()" title="Open config.toml: course id, Canvas address, workflow">Config</button>'
-    + '<button class="refresh-btn" onclick="refresh()">Refresh</button>'
+    + '<button class="refresh-btn secondary" onclick="refresh()">Refresh</button>'
     + '</div>';
 }
 
@@ -1143,7 +1163,9 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
         + safePath.replace(/'/g, "\\'") + '\'})" title="List the file in this module\'s _order.yml so the sync keeps it">+ Add</button>';
     } else if (isLocalOnly || hasLocal) {
       // Has local file: Sync button
-      h += '<button class="action-btn sync-btn" onclick="event.stopPropagation();doSync(\''
+      // A row in sync has nothing to push: its button waits for the hover.
+      const quiet = status.cls === 'in-sync' ? ' quiet' : '';
+      h += '<button class="action-btn sync-btn' + quiet + '" onclick="event.stopPropagation();doSync(\''
         + safePath.replace(/'/g, "\\'") + '\')" title="' + (hasCanvas ? 'Upload to Canvas' : 'Create the module in Canvas and upload this file') + '">Sync &#x2191;</button>';
     } else {
       // Canvas-only: Import button
@@ -1275,7 +1297,7 @@ function renderBody(data: StructureData): string {
     // it gets created: the first file synced makes it.
     const syncPaths = mod.items.filter(i => i.local_path && i.included !== false).map(i => i.local_path!.replace(/\\/g, '/'));
     if (online && syncPaths.length > 0) {
-      const label = hasCanvas ? 'Sync all &#x2191;' : 'Create in Canvas &#x2191;';
+      const label = hasCanvas ? 'Sync module &#x2191;' : 'Create in Canvas &#x2191;';
       const title = hasCanvas
         ? 'Sync all ' + syncPaths.length + ' files in this module, in order'
         : 'Create the module "' + mod.name + '" in Canvas and sync its ' + syncPaths.length + ' files into it, in order';
@@ -1295,14 +1317,15 @@ function renderBody(data: StructureData): string {
     h += '<div class="new-menu-item" onclick="doCreateItem(\'' + escDir + '\',\'external_url\',\'' + escName + '\')">&#x1F517; External URL</div>';
     h += '</div></div>';
 
-    // Count
-    let countText = online
-      ? modSynced + '/' + modCanvasItems.length + ' synced'
-      : mod.items.length + ' files';
-    if (online && modLocalOnly.length > 0) {
-      countText += ' + ' + modLocalOnly.length + ' local';
-    }
-    h += '<span class="count">' + countText + '</span>';
+    // What the module needs; the old link count is in the tooltip.
+    const countText = online ? needsSummary(mod.items) : mod.items.length + ' files';
+    const countTitle = online
+      ? modSynced + ' of ' + modCanvasItems.length + ' Canvas items have a local file'
+        + (modLocalOnly.length ? '; ' + modLocalOnly.length + ' local files not in Canvas yet' : '')
+      : '';
+    const needs = online && countText !== 'All in sync' && countText !== 'Empty';
+    h += '<span class="count' + (needs ? ' needs' : '')
+      + '"' + (countTitle ? ' title="' + esc(countTitle) + '"' : '') + '>' + countText + '</span>';
     h += '</div>';
     h += '<div class="module-items" id="items-' + mi + '" data-dir="' + esc(localDir) + '">';
 
@@ -1366,10 +1389,9 @@ function renderBody(data: StructureData): string {
   // Files synced outside any module (#60): full rows, like module items.
   const rootRows = data.root_rows;
   if (rootRows && rootRows.length > 0) {
-    const rootSynced = rootRows.filter(i => !i.local_only && !i.offline).length;
     h += '<div class="module orphan-module"><div class="module-header"><span style="flex:1">Outside modules</span>'
       + '<span class="count" title="Pages, assignments and quizzes in no module. _modules.yml lists them.">'
-      + (online ? rootSynced + '/' + rootRows.length + ' synced' : rootRows.length + ' files') + '</span></div>';
+      + (online ? needsSummary(rootRows) : rootRows.length + ' files') + '</span></div>';
     h += '<div class="module-items">';
     const rootCtx: RowContext = {
       online, ordered, inLayout: true, hasCanvas: true, localDir: '', modDir: '', modName: '', modId: null,
@@ -1423,6 +1445,7 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .module-header .toggle{font-size:10px;transition:transform 0.15s}
 .module-header .toggle.collapsed{transform:rotate(-90deg)}
 .module-header .count{font-size:11px;color:var(--vscode-descriptionForeground);font-weight:400;margin-left:auto}
+.module-header .count.needs{color:var(--vscode-foreground)}
 .pub-badge{font-size:10px;padding:1px 6px;border-radius:3px;font-weight:400}
 .pub-badge.published{background:rgba(25,135,84,0.15);color:#198754}
 .pub-badge.draft{background:rgba(108,117,125,0.15);color:#6c757d}
@@ -1456,7 +1479,7 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .pub-badge.new{background:rgba(13,110,253,0.15);color:#6ea8fe}
 .pub-badge.canvas-only{background:rgba(220,53,69,0.16);color:#ff6b7a}
 .module.not-in-canvas{border-style:dashed}
-.item .status.excluded{background:var(--vscode-badge-background);color:var(--vscode-badge-foreground);font-weight:400}
+.item .status.excluded{color:var(--vscode-descriptionForeground);font-weight:400;font-style:italic}
 .unlisted{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:6px 14px 8px 52px;font-size:12px;color:var(--vscode-descriptionForeground);border-top:1px dashed var(--vscode-widget-border)}
 .unlisted-file{display:inline-flex;gap:6px;align-items:center}
 .clickable{cursor:pointer}
@@ -1467,13 +1490,19 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .item .icon{font-size:14px;text-align:center;padding-left:4px}
 .item .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:6px;padding-right:8px}
 .item .type-badge{font-size:10px;padding:0 8px;color:var(--vscode-descriptionForeground);text-align:right;white-space:nowrap;opacity:0.8;justify-self:end}
-.item .status{font-size:10px;text-align:center;white-space:nowrap;padding:2px 6px;border-radius:3px;justify-self:end;font-weight:600;letter-spacing:0.02em}
+/* A status is read, not clicked: coloured text with a dot, no box. Boxes are
+   for buttons. Colours come from the theme (the Git decoration colours VS Code
+   users already know), so light and high-contrast themes stay readable. */
+.item .status{font-size:11px;white-space:nowrap;padding:2px 8px 2px 4px;justify-self:end;display:inline-flex;align-items:center;gap:6px;font-weight:600;cursor:default}
+.item .status::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
 .item .status.in-sync{color:var(--vscode-descriptionForeground);font-weight:400}
-.item .status.local-newer{background:rgba(32,201,151,0.16);color:#20c997}
-.item .status.canvas-newer{background:rgba(255,193,7,0.18);color:#ffc107}
-.item .status.check-canvas{background:rgba(255,193,7,0.10);color:#d9a406;font-weight:400}
-.item .status.canvas-only{background:rgba(220,53,69,0.16);color:#ff6b7a}
-.item .status.not-synced{background:rgba(13,110,253,0.16);color:#6ea8fe}
+.item .status.in-sync::before{opacity:0.5}
+.item .status.local-newer{color:var(--vscode-gitDecoration-addedResourceForeground,#81b88b)}
+.item .status.not-synced{color:var(--vscode-textLink-foreground,#3794ff)}
+.item .status.canvas-newer{color:var(--vscode-editorWarning-foreground,#cca700)}
+.item .status.check-canvas{color:var(--vscode-editorWarning-foreground,#cca700);font-weight:400}
+.item .status.check-canvas::before,.item .status.unknown::before,.item .status.excluded::before{background:none;border:1px solid currentColor;width:5px;height:5px}
+.item .status.canvas-only{color:var(--vscode-gitDecoration-deletedResourceForeground,#c74e39)}
 .item .status.unknown{color:var(--vscode-descriptionForeground);font-weight:400;font-style:italic}
 .item .type-badge.not-synced-badge{color:#6ea8fe;opacity:1}
 .item .updated{font-size:10px;color:var(--vscode-descriptionForeground);text-align:right;white-space:nowrap;padding-right:4px}
@@ -1487,6 +1516,9 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .action-btn.import-btn:hover{background:rgba(13,110,253,0.15)}
 .action-btn.sync-btn{border-color:#198754;color:#75b798}
 .action-btn.sync-btn:hover{background:rgba(25,135,84,0.15)}
+.item .action-btn.sync-btn.quiet{visibility:hidden}
+.item:hover .action-btn.sync-btn.quiet,.item .action-btn.sync-btn.quiet:focus{visibility:visible}
+body.has-batch{padding-bottom:64px}
 .action-btn.diff-btn{border-color:#ffc107;color:#ffc107}
 .action-btn.diff-btn:hover{background:rgba(255,193,7,0.15)}
 .action-btn.delete-btn{border-color:#dc3545;color:#ea868f}
@@ -1689,6 +1721,7 @@ function onCheckChanged(){
   var syncCount=0,importCount=0;
   cbs.forEach(function(cb){if(cb.dataset.kind==='sync')syncCount++;else if(cb.dataset.kind==='import')importCount++;});
   var total=cbs.length;
+  document.body.classList.toggle('has-batch',total>0);
   if(total===0){bar.classList.add('hidden');return;}
   bar.classList.remove('hidden');
   countEl.textContent=total+' selected';
