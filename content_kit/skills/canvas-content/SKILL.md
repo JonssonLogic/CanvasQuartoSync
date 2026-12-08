@@ -135,6 +135,9 @@ graphics/                 not listed in _modules.yml, so never a module
   Write the questions into its quiz and leave the rest of the shape alone: the order of
   the three items, the quiz's `completion_requirement: must_submit`, and `seb:quit` on
   the receipt page only. `cqs check` checks the sitting. See `reference/frontmatter.md`.
+  `cqs exam seb` puts a box with the `.seb` download link on the front page, between two
+  `<!-- cqs exam seb: ... -->` comment lines; leave the box and its comments as they are,
+  since `cqs exam close` finds them by those lines and takes the box out.
 
 ### `NN_` prefixes (older courses)
 

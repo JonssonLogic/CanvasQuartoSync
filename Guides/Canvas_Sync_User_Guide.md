@@ -453,28 +453,37 @@ exam:
     `_module.yml` above, and lists the folder last in `_modules.yml`. Local only. The quiz
     gets its dates, writing time (`time_limit`, in seconds), one attempt, restricted
     results and `must_submit`, but no questions. The receipt page gets a random control
-    word for the exam supervisor's list. `--start`/`--end` set the times; `--kind re-exam`
-    or `dry-run` (worth 0 points); `--from "Tentamen"` copies an earlier sitting's quiz
-    settings, and `--with-questions` its questions too.
+    word for the exam supervisor's list. The quiz's `instructions` tell students how to
+    reach the receipt page once they have submitted: SEB's home button, drawn as **|◀** at
+    the top left, takes them back to the start page, which links it. `--start`/`--end` set
+    the times; `--kind re-exam` or `dry-run` (worth 0 points); `--from "Tentamen"` copies an
+    earlier sitting's quiz settings, and `--with-questions` its questions too.
 2.  **Write the questions**, then `cqs check`.
 3.  **Sync.** The module, pages and quiz are created unpublished: students see nothing.
 4.  **`cqs exam seb`** writes the `.seb` file into the sitting folder. It reads the pages'
-    addresses and the New Quizzes host from Canvas, asks for the quit password, prints the
-    URL filter with a self-test, and prints a link line to paste on a page **outside**
-    the sitting, such as the course start page: students download the file in an
-    ordinary browser before SEB starts. Only the password's hash is in the file, so it
-    can be committed, but students can read it: use a long password, such as five random
-    words. Once students have their copies, leave the file as it is; changing it takes
-    `--force`.
+    addresses and the New Quizzes host from Canvas, follows Canvas's login, asks for the
+    quit password, and prints the URL filter with a self-test. Then it puts a box with
+    the download link at the top of the course's **front page** (`canvas.front_page:
+    true`), or of the page `[exam] link_page` names: students download the file in an
+    ordinary browser before SEB starts, so the link must be outside the sitting. Two
+    comment lines mark the box, so running the command again changes nothing and
+    `cqs exam close` can take it out. **Sync again**: it uploads the file with the page.
+    Only the password's hash is in the file, so it can be committed, but students can read
+    it: use a long password, such as five random words. Once students have their copies,
+    leave the file as it is; changing it takes `--force`, and a sync.
 5.  **Exam day: `cqs exam open`** publishes the module and its three items, and writes
-    `published: true` into the files. Set *Detect multiple sessions* in the quiz's
+    `published: true` into the files. It refuses while students cannot download the
+    `.seb` file: when it is missing, linked from no synced page, or not uploaded as it is
+    now (sync first). `--force` opens anyway. Set *Detect multiple sessions* in the quiz's
     settings in Canvas by hand: the sync cannot.
 6.  **Afterwards: `cqs exam close`**, once the quiz's `lock_at` has passed. In Canvas it
     deletes the module and the two pages; the quiz stays, outside any module, with every
     attempt, log and grade. Locally, `_modules.yml` lists the quiz alone
-    (`- Tentamen 2027-01-15/tentaquiz.qmd`), so it stays synced. The folder stays as the
-    record of the sitting. `--dry-run` shows all of this first, and the command asks
-    before deleting.
+    (`- Tentamen 2027-01-15/tentaquiz.qmd`), so it stays synced, and the download box comes
+    off its page. A link to the file you wrote by hand is pointed out for you to remove.
+    **Then sync**, so Canvas no longer shows the link; the sync then deletes the uploaded
+    file. The folder stays as the record of the sitting. `--dry-run` shows all of this
+    first, and the command asks before deleting.
     **Then check every attempt's log** (the quiz's *Moderate* page, *View log*) before
     releasing the results through its `result_view` and a sync. See below: the log is how
     an attempt made outside SEB is found.
@@ -492,14 +501,22 @@ end = "12:00"
 ip_filter = ["193.10.1.0/24"]            # the exam room's networks
 calculator_type = "scientific"
 file_prefix = "GM"                       # .seb file names; default: course_code
+link_page = "Kursinformation/tentamen.qmd"   # where the download box goes; default: the front page
 
 [seb]
-login_hosts = ["login.microsoftonline.com", "login.microsoft.com"]   # the institution's login
+login_hosts = ["adfs.ju.se", "login.microsoftonline.com"]   # the institution's sign-in
 ```
 
-`login_hosts` are the hosts the institution's sign-in passes through. Canvas's own login
-hosts are always let through. To find yours, open the course in a private browser window
-and watch the address bar while signing in.
+`login_hosts` are the hosts the institution's sign-in passes through, such as its ADFS
+or Microsoft's login. Canvas's own login is always let through: `/login*` and `/SAML2/*`
+on its host, Instructure's login service, and the institution's own address for Canvas
+when Canvas sends its login there first (`ju.instructure.com/login` goes to
+`canvas.ju.se/login`; only `/login*` there). `cqs exam seb` finds that address by
+following Canvas's login redirects, and warns about any step the file would block.
+A step a script takes on a login page is not seen that way, so the institution's
+sign-in host must be in `login_hosts`. To find it, open the course in a private browser
+window and watch the address bar until the password is asked for; then try a login in
+SEB before the exam. SEB's "Page blocked" message shows the blocked address.
 
 **What SEB cannot do with Canvas.** Canvas never checks that the quiz is taken in SEB.
 On exam day the module is published, sequential order locks only the receipt page, and a

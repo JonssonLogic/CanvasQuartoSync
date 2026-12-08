@@ -67,6 +67,49 @@ class TestNew:
         meta = _quiz(course, "Tentamen 2027-01-15").metadata["canvas"]
         assert meta["unlock_at"] == "2027-01-15T09:00" and meta["time_limit"] == 270 * 60
 
+    def test_the_way_to_the_receipt_page_names_the_button_seb_shows(self, course, monkeypatch):
+        """The trial: the start page said 'the house', but SEB draws its home button as |◀,
+        and after submitting the student did not know how to reach the receipt page."""
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        d = course / "Tentamen 2027-01-15"
+        instructions = _quiz(course, d.name).metadata["canvas"]["instructions"]
+        assert "När du har lämnat in" in instructions and "Jag har lämnat in" in instructions
+        assert '<img src="seb_home_button.png" alt="|◀"' in instructions
+        start = (d / "seb_start.qmd").read_text(encoding="utf-8")
+        assert "![|◀](seb_home_button.png){style=" in start and "huset" not in start
+        # The icon itself, as SEB draws it, next to them.
+        assert (d / "seb_home_button.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+        # One line in the frontmatter, not folded over several.
+        text = (d / "tentaquiz.qmd").read_text(encoding="utf-8")
+        assert any(line.strip().startswith("instructions:") and line.rstrip().endswith("</p>")
+                   for line in text.splitlines())
+
+    def test_the_icon_in_the_instructions_gets_its_canvas_address(self, course, monkeypatch):
+        """The sync sends the instructions through process_content, which uploads the icon."""
+        from handlers import content_utils
+        from handlers.exam_templates import QUIZ_INSTRUCTIONS
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        uploaded = []
+
+        def fake_upload(course_obj, path, folder, content_root=None):
+            uploaded.append(path)
+            return "https://canvas.example/files/9/download?verifier=v", 9
+        monkeypatch.setattr(content_utils, "upload_file", fake_upload)
+        html = content_utils.process_content(QUIZ_INSTRUCTIONS["swedish"],
+                                             str(course / "Tentamen 2027-01-15"), None)
+        assert 'src="https://canvas.example/files/9/download' in html and "seb_home_button" not in html
+        assert uploaded and uploaded[0].endswith("seb_home_button.png")
+
+    def test_from_keeps_the_earlier_instructions(self, course, monkeypatch):
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        q = course / "Tentamen 2027-01-15" / "tentaquiz.qmd"
+        post = frontmatter.load(q)
+        post.metadata["canvas"]["instructions"] = "<p>Egna instruktioner.</p>"
+        q.write_text(frontmatter.dumps(post), encoding="utf-8")
+        _new(monkeypatch, course, "Omtenta", "--date", "2027-03-20", "--from", "Tentamen")
+        assert _quiz(course, "Omtenta 2027-03-20").metadata["canvas"]["instructions"] == \
+            "<p>Egna instruktioner.</p>"
+
     def test_a_receipt_page_with_a_control_word_and_the_quit_link(self, course, monkeypatch):
         _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
         text = (course / "Tentamen 2027-01-15" / "kvitto.qmd").read_text(encoding="utf-8")

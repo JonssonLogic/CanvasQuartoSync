@@ -25,3 +25,8 @@ SOFTWARE.
 handlers/seb_url_filter.py is a port of code from Safe Exam Browser for Windows
 and is licensed under the Mozilla Public License 2.0 (see the notice at the top
 of that file), not under the MIT License above.
+
+handlers/assets/seb_home_button.png and .svg draw the home button icon of Safe
+Exam Browser for Windows (SafeExamBrowser.UserInterface.Desktop/Images/Home.xaml,
+https://github.com/SafeExamBrowser/seb-win-refactoring) and are likewise under
+the Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/.

@@ -21,13 +21,24 @@ user guide, "Exam sittings under Safe Exam Browser".
   through the institution's login (`[seb] login_hosts`), this sitting's start and receipt
   pages and its quiz, and nothing else, not even an earlier sitting's pages. The filter
   is printed with a self-test. Only the quit password's hash goes into the file.
+  It also puts a box with the download link on the course's front page (or `[exam]
+  link_page`); the next sync uploads the file.
+- **Canvas's own login is let through by itself:** `/login*` and `/SAML2/*` on Canvas's
+  host, and the institution's own address for Canvas when Canvas sends its login there
+  first (`canvas.ju.se` for `ju.instructure.com`), found by following the login redirects.
+  `cqs exam seb` warns about any redirect the file would block. SEB's "Page blocked"
+  message now shows the blocked address instead of `""`.
+- **The way to the receipt page** is in the quiz's instructions and on the start page,
+  naming SEB's home button as students see it, **|◀**.
 - **`seb:quit`** on the receipt page becomes the sitting's own quit URL when synced. A
   receipt page left over from an earlier sitting, or from the dry run, cannot close a
   later sitting's SEB.
-- **`cqs exam open`** publishes the sitting on exam day. **`cqs exam close`**, afterwards,
-  deletes its module and pages in Canvas and keeps the quiz, with every attempt and
-  grade, outside any module. The quiz stays sync-managed, so results are released with a
-  sync. `--dry-run` shows what it would do. It ends by reminding the teacher to check
+- **`cqs exam open`** publishes the sitting on exam day. It refuses while students cannot
+  download the `.seb` file: not written, linked from no page, or not uploaded as it is now.
+  **`cqs exam close`**, afterwards, deletes its module and pages in Canvas and keeps the
+  quiz, with every attempt and grade, outside any module. It takes the download box off
+  its page; a sync then removes the link and the file from Canvas. The quiz stays
+  sync-managed, so results are released with a sync. `--dry-run` shows what it would do. It ends by reminding the teacher to check
   every attempt's log first: Canvas does not check that the quiz was taken in SEB, and
   the log's browser per session is how an attempt outside SEB is found.
 - **`cqs check`** checks every sitting: its order, the quiz's settings, `seb:quit` on the

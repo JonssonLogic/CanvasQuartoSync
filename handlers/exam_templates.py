@@ -5,12 +5,23 @@ with: students leave SEB through the receipt page, which opens only after the
 quiz is submitted, and show it to the exam supervisor first.
 """
 
+import os
 import secrets
 
 FILE_NAMES = {
     'swedish': ('seb_start.qmd', 'tentaquiz.qmd', 'kvitto.qmd'),
     'english': ('seb_start.qmd', 'exam_quiz.qmd', 'receipt.qmd'),
 }
+
+# SEB's home button, drawn as SEB for Windows draws it (Images/Home.xaml, under the
+# MPL-2.0, see LICENSE): a triangle pointing left against a bar, |◀. cqs exam new
+# copies it into the sitting folder, and the start page and the quiz's instructions
+# show it, so students know which button takes them back to the start page.
+HOME_ICON = 'seb_home_button.png'
+HOME_ICON_SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', HOME_ICON)
+_ICON_STYLE = 'height:1.4em;vertical-align:middle'
+_ICON_MD = f'![|◀]({HOME_ICON}){{style="{_ICON_STYLE}"}}'
+_ICON_HTML = f'<img src="{HOME_ICON}" alt="|◀" style="{_ICON_STYLE}">'
 
 # Control words for the receipt page: short, plain, unlike each other. A
 # number is added, so two sittings rarely share one.
@@ -68,7 +79,7 @@ Lämna in i quizet och bekräfta när du är klar.
 
 ## 2. Jag har lämnat in
 
-1. Tryck på huset i SEB:s verktygsfält. Då kommer du tillbaka hit.
+1. Tryck på knappen {_ICON_MD} längst upp till vänster i SEB. Då kommer du tillbaka hit.
 2. Öppna [Jag har lämnat in]({receipt}). Säger Canvas att sidan är låst: vänta en halv
    minut och ladda om sidan.
 3. Bär fram datorn till tentavakten och visa sidan. Du får gå när vakten har sett den.
@@ -99,7 +110,7 @@ Submit the quiz and confirm when you are done.
 
 ## 2. I have submitted
 
-1. Press the house in SEB's toolbar. That brings you back here.
+1. Press the {_ICON_MD} button at the top left of SEB. That brings you back here.
 2. Open [I have submitted]({receipt}). If Canvas says the page is locked, wait half a
    minute and reload the page.
 3. Take the computer to the exam supervisor and show the page. You may leave once the
@@ -160,6 +171,19 @@ supervisor has seen it.
 Once the supervisor has seen the page: [Quit SEB](seb:quit). SEB asks whether you want to
 quit. Answer *Yes*.
 """
+
+
+# The quiz's instructions, which New Quizzes shows before the student starts:
+# how to reach the receipt page once the quiz is submitted. The sync uploads the
+# icon they show, as it does the images on a page.
+QUIZ_INSTRUCTIONS = {
+    'swedish': (f"<p><strong>När du har lämnat in:</strong> tryck på knappen {_ICON_HTML} längst "
+                "upp till vänster i SEB. Då kommer du tillbaka till startsidan. Öppna <em>Jag har "
+                "lämnat in</em> där och visa sidan för tentavakten.</p>"),
+    'english': (f"<p><strong>When you have submitted:</strong> press the {_ICON_HTML} button at "
+                "the top left of SEB. That takes you back to the start page. Open <em>I have "
+                "submitted</em> there and show the page to the exam supervisor.</p>"),
+}
 
 
 QUIZ_HEADER = {

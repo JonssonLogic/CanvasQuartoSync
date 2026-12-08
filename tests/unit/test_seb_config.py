@@ -65,6 +65,55 @@ class TestFilterRules:
     def test_no_quiz_host_no_rule(self):
         assert not any("quiz-lti" in r.expression for r in filter_rules(_plan(quiz_host="")))
 
+    def test_canvas_saml_sign_in_gets_through(self):
+        """The trial: Instructure's login sends students to <host>/SAML2/Login on the way to
+        the institution's sign-in, and /login* did not cover it."""
+        plan = _plan()
+        allow = [seb_url_filter.rule(r.expression) for r in filter_rules(plan)]
+        url = f"https://ju.instructure.com/SAML2/Login?SAMLRequest=abc"
+        assert seb_url_filter.decide(url, allow, [], plan.quit_url) == "allow"
+
+    def test_the_institutions_own_canvas_address_only_for_login(self):
+        """The trial: ju.instructure.com/login redirects to canvas.ju.se/login."""
+        plan = _plan(canvas_aliases=("canvas.ju.se",))
+        results = self_test(plan)
+        assert [r for r in results if r[1] != r[2]] == []
+        allow = [seb_url_filter.rule(r.expression) for r in filter_rules(plan)]
+        for url, want in (("https://canvas.ju.se/login", "allow"),
+                          ("https://canvas.ju.se/login/saml", "allow"),
+                          ("https://canvas.ju.se/", "block"),
+                          ("https://canvas.ju.se/courses/19147/pages", "block"),
+                          ("https://canvas.ju.se/conversations", "block")):
+            assert seb_url_filter.decide(url, allow, [], plan.quit_url) == want, url
+
+    def test_a_login_host_that_is_automatic_now_is_listed_once(self):
+        plan = _plan(canvas_aliases=("canvas.ju.se",),
+                     login_hosts=("canvas.ju.se/login*", "ju.instructure.com/SAML2/*", "adfs.ju.se"))
+        exprs = [r.expression for r in filter_rules(plan)]
+        assert len(exprs) == len(set(e.lower() for e in exprs))
+        assert "adfs.ju.se" in exprs
+
+
+class TestLoginChain:
+
+    def test_the_institutions_own_canvas_address_is_found(self):
+        from handlers.seb_config import login_aliases
+        assert login_aliases(JU_LOGIN_CHAIN, "ju.instructure.com") == ("canvas.ju.se",)
+
+    def test_instructures_login_service_is_no_alias(self):
+        from handlers.seb_config import login_aliases
+        chain = ["https://x.instructure.com/login", "https://sso.canvaslms.com/login/oauth2",
+                 "https://a.dub.login.instructure.com/login"]
+        assert login_aliases(chain, "x.instructure.com") == ()
+
+    def test_a_blocked_step_is_reported(self):
+        from handlers.seb_config import blocked_login_steps, login_aliases
+        chain = JU_LOGIN_CHAIN + ["https://adfs.ju.se/adfs/ls/?SAMLRequest=abc"]
+        plan = _plan(canvas_aliases=login_aliases(chain, "ju.instructure.com"))
+        assert blocked_login_steps(plan, chain) == ["adfs.ju.se/adfs/ls/"]
+        plan = _plan(canvas_aliases=("canvas.ju.se",), login_hosts=("adfs.ju.se",))
+        assert blocked_login_steps(plan, chain) == []
+
 
 class TestUrlFilterPort:
 
@@ -99,6 +148,11 @@ class TestFile:
     def test_no_password_no_hash(self):
         assert "hashedQuitPassword" not in plistlib.loads(build_seb(_plan()))
 
+    def test_a_blocked_page_shows_its_address(self):
+        """The trial: SEB said 'Access to "" is not allowed', which hid the address."""
+        settings = plistlib.loads(build_seb(_plan()))
+        assert settings["browserWindowShowURL"] == 1 and settings["newBrowserWindowShowURL"] == 1
+
     def test_the_same_input_gives_the_same_bytes(self):
         assert build_seb(_plan(), "h") == build_seb(_plan(), "h")
 
@@ -129,6 +183,18 @@ class _Course:
             "url": "https://ju.quiz-lti-dub-prod.instructure.com/lti/launch"})
 
 
+# Canvas's login for someone not logged in, as JU's was on 2026-12-08: Canvas sends
+# /login to the institution's own address for it, which sends it back.
+JU_LOGIN_CHAIN = [
+    "https://ju.instructure.com/login",
+    "https://canvas.ju.se/login",
+    "https://ju.instructure.com/login/saml",
+    "https://ju.instructure.com/login/instructure?authentication_provider=34",
+    "https://2e24f83c.dub.login.instructure.com/am/oauth2/alpha/authorize?client_id=canvas",
+    "https://2e24f83c.dub.login.instructure.com/?goto=x&realm=/alpha",
+]
+
+
 @pytest.fixture
 def course(tmp_path, monkeypatch):
     d = _course(tmp_path)
@@ -139,6 +205,7 @@ def course(tmp_path, monkeypatch):
                                   f"{SITTING}/tentaquiz.qmd": {"id": 22},
                                   f"{SITTING}/kvitto.qmd": {"id": 33}})
     monkeypatch.setattr(exam, "_canvas_course", lambda root, cid: _Course())
+    monkeypatch.setattr(exam, "_login_chain", lambda host: list(JU_LOGIN_CHAIN))
     from handlers import config
     config._config_cache.clear()
     return tmp_path, d
@@ -165,6 +232,71 @@ class TestCommand:
         out = capsys.readouterr().out
         assert f"[Ladda ned tentafilen]({SITTING}/GM-Tentamen.seb)" in out
         assert "FAIL" not in out
+
+    def test_the_login_chain_is_let_through(self, course, monkeypatch, capsys):
+        root, d = course
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
+        exprs = [r["expression"] for r in plistlib.loads((d / "GM-Tentamen.seb").read_bytes())["URLFilterRules"]]
+        assert "canvas.ju.se/login*" in exprs and "ju.instructure.com/SAML2/*" in exprs
+        out = capsys.readouterr().out
+        assert "redirects from /login are let through" in out and "Warning: Canvas's login" not in out
+
+    def test_a_blocked_login_step_is_a_warning(self, course, monkeypatch, capsys):
+        root, _ = course
+        monkeypatch.setattr(exam, "_login_chain", lambda host: JU_LOGIN_CHAIN + [
+            "https://adfs.ju.se/adfs/ls/?SAMLRequest=abc"])
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
+        out = capsys.readouterr().out
+        assert "Warning: Canvas's login" in out and "adfs.ju.se/adfs/ls/" in out
+
+    def test_no_network_is_said(self, course, monkeypatch, capsys):
+        root, _ = course
+        monkeypatch.setattr(exam, "_login_chain", lambda host: None)
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
+        assert "could not be followed" in capsys.readouterr().out
+
+    def test_the_download_box_goes_on_the_front_page(self, course, monkeypatch, capsys):
+        from handlers.seb_link import begin_line
+        root, _ = course
+        start = root / "Start.qmd"
+        start.write_text('---\ntitle: "Start"\ncanvas:\n  type: page\n  front_page: true\n---\n\n'
+                         'Välkommen.\n', encoding="utf-8")
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
+        text = start.read_text(encoding="utf-8")
+        assert begin_line(SITTING) in text
+        assert f"[Ladda ned tentafilen]({SITTING}/GM-Tentamen.seb)" in text
+        assert text.index("Ladda ned") < text.index("Välkommen")
+        out = capsys.readouterr().out
+        assert "at the top of Start.qmd (the course's front page)" in out and "Sync now" in out
+        # Again: the box is there already, nothing changes.
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
+        assert start.read_text(encoding="utf-8") == text
+        assert "has the download box already" in capsys.readouterr().out
+
+    def test_link_page_in_config_and_the_box_moves_there(self, course, monkeypatch, capsys):
+        from handlers import config
+        from handlers.seb_link import begin_line
+        root, _ = course
+        start = root / "Start.qmd"
+        page = '---\ntitle: "Start"\ncanvas:\n  type: page\n  front_page: true\n---\n'
+        start.write_text(page, encoding="utf-8")
+        _run(monkeypatch, str(root), "seb", "--no-password")
+        (root / "Info.qmd").write_text('---\ntitle: "Info"\ncanvas:\n  type: page\n---\n', encoding="utf-8")
+        with open(root / "_modules.yml", "a", encoding="utf-8") as f:
+            f.write('- "Info.qmd"\n')
+        with open(root / "config.toml", "a", encoding="utf-8") as f:
+            f.write('[exam]\nlink_page = "Info.qmd"\n')
+        config._config_cache.clear()
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
+        assert begin_line(SITTING) in (root / "Info.qmd").read_text(encoding="utf-8")
+        assert start.read_text(encoding="utf-8") == page
+        assert "Took the download box out of Start.qmd" in capsys.readouterr().out
+
+    def test_no_front_page_prints_the_line_to_paste(self, course, monkeypatch, capsys):
+        root, _ = course
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
+        out = capsys.readouterr().out
+        assert "has no page to go on" in out and "open\nrefuses" in out
 
     def test_cqs_check_is_then_satisfied(self, course, monkeypatch):
         from handlers.content_utils import load_sync_map

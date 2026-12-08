@@ -1,7 +1,8 @@
 """cqs exam: exam sittings under Safe Exam Browser (#66, #68).
 
     cqs exam new NAME --date D  write a new sitting folder. Local only.
-    cqs exam seb [SITTING]      write the sitting's .seb file. Reads Canvas.
+    cqs exam seb [SITTING]      write the sitting's .seb file and put its download
+                                link on the front page. Reads Canvas.
     cqs exam open [SITTING]     publish it on exam day. Writes Canvas.
     cqs exam close [SITTING]    afterwards: delete its pages and module, keep the
                                 quiz outside any module. Writes Canvas.
@@ -81,9 +82,31 @@ def _ask_password(args):
     return hash_password(password)
 
 
-def _plan(sitting, root, cfg, course_id, course, sync_map):
-    """The SebPlan for a sitting, with page names and the New Quizzes host from Canvas."""
-    from handlers.seb_config import SebPlan
+def _login_chain(host):
+    """The addresses ``https://<host>/login`` redirects through for someone not
+    logged in, as SEB sees them after clearing its cookies; None if Canvas cannot
+    be reached. A step that a script takes, not a redirect, is not followed."""
+    import requests
+    from urllib.parse import urljoin
+    url, chain = f"{host.rstrip('/')}/login", []
+    try:
+        with requests.Session() as session:
+            for _ in range(12):
+                chain.append(url)
+                r = session.get(url, allow_redirects=False, timeout=15)
+                location = r.headers.get('Location')
+                if not (300 <= r.status_code < 400 and location):
+                    break
+                url = urljoin(url, location)
+    except requests.RequestException:
+        return None
+    return chain
+
+
+def _plan(sitting, root, cfg, course_id, course, sync_map, chain=()):
+    """The SebPlan for a sitting, with page names and the New Quizzes host from Canvas,
+    and the institution's own Canvas address from Canvas's login ``chain``."""
+    from handlers.seb_config import SebPlan, login_aliases
     start, quiz, receipt = sitting.start_page, sitting.quiz, sitting.receipt_page
     ids, missing = {}, []
     for role, name in (('start page', start), ('quiz', quiz), ('receipt page', receipt)):
@@ -128,6 +151,7 @@ def _plan(sitting, root, cfg, course_id, course, sync_map):
         extra_pages=tuple((slug(pid), name) for pid, name in extra_pages),
         extra_quizzes=tuple(extra_quizzes),
         login_hosts=tuple(str(h).strip() for h in login_hosts if str(h).strip()),
+        canvas_aliases=login_aliases(chain, urlsplit(host).hostname or ''),
         quiz_host=quiz_host, language=_language(cfg))
 
 
@@ -160,12 +184,15 @@ def cmd_seb(args):
                         "no file name to write.")
 
     course = _canvas_course(root, course_id)
-    plan = _plan(sitting, root, cfg, course_id, course, load_sync_map(root))
+    host = course._requester.original_url
+    chain = _login_chain(host)
+    plan = _plan(sitting, root, cfg, course_id, course, load_sync_map(root), chain or ())
     results = self_test(plan)
     _print_plan(plan, results)
     failed = [r for r in results if r[1] != r[2]]
     if failed:
         raise ExamError(f"{len(failed)} self-test URL(s) came out wrong, so no file was written.")
+    _print_login_check(plan, chain)
     if not plan.login_hosts:
         print("\nWarning: config.toml has no [seb] login_hosts, so the institution's own login "
               "page (for example login.microsoftonline.com) is blocked. Add it:\n"
@@ -179,28 +206,84 @@ def cmd_seb(args):
     if args.no_password:
         print("Warning: the file has no quit password. Anyone can quit SEB from its taskbar.")
     path = sitting.seb_path
+    unchanged = False
     if os.path.isfile(path):
         with open(path, 'rb') as f:
             old = f.read()
-        if old == data:
-            print(f"\n{sitting.rel(sitting.exam.seb_file)} is already up to date.")
-            return 0
-        if not args.force:
+        unchanged = old == data
+        if not unchanged and not args.force:
             raise ExamError(f"{sitting.rel(sitting.exam.seb_file)} exists and would change. "
                             "Students who already downloaded it keep the old one, so change it "
                             "only before they have. To overwrite it: --force")
-    with open(path, 'wb') as f:
-        f.write(data)
-    print(f"\nWrote {sitting.rel(sitting.exam.seb_file)}.")
-    link = f"[{LINK_TEXT[_language(cfg)]}]({sitting.rel(sitting.exam.seb_file)})"
-    print("\nStudents download it in an ordinary browser before SEB starts, so the link must be\n"
-          "on a page outside the sitting's module, such as the course start page. For a page\n"
-          "at the course root, paste:\n\n"
-          f"  {link}\n\n"
-          "The next sync uploads the file. Once students have their copies, leave it as it is.\n"
-          "Set 'Detect multiple sessions' in the quiz's settings in Canvas by hand: the sync\n"
+    if unchanged:
+        print(f"\n{sitting.rel(sitting.exam.seb_file)} is already up to date.")
+    else:
+        with open(path, 'wb') as f:
+            f.write(data)
+        print(f"\nWrote {sitting.rel(sitting.exam.seb_file)}.")
+    if _place_link(root, cfg, sitting) or not unchanged:
+        print("\nSync now: it uploads the file with the page that links it. Students download it "
+              "in an\nordinary browser before SEB starts. Once they have their copies, leave the "
+              "file as it is.")
+    print("Set 'Detect multiple sessions' in the quiz's settings in Canvas by hand: the sync "
           "cannot.")
     return 0
+
+
+def _print_login_check(plan, chain):
+    """What following Canvas's login showed: the institution's own Canvas address,
+    and any step the file would block."""
+    from handlers.seb_config import blocked_login_steps
+    if chain is None:
+        print("\nNote: Canvas's login could not be followed (no network?), so it was not "
+              "checked against the filter.")
+        return
+    blocked = blocked_login_steps(plan, chain)
+    if blocked:
+        print("\nWarning: Canvas's login, followed from its /login address, passes through "
+              "addresses the file blocks:")
+        for step in blocked:
+            print(f"  {step}")
+        print("Students cannot log in until they are let through: add each host to [seb] "
+              "login_hosts in config.toml and run this again.")
+    else:
+        print(f"\nCanvas's login: the {len(chain)} redirects from /login are let through. Steps a "
+              "script takes on a\nlogin page are not seen here: try a login in SEB before the "
+              "exam.")
+
+
+def _place_link(root, cfg, sitting):
+    """Put the box with the download link on the front page (or [exam] link_page).
+    True if a page changed, so a sync is needed."""
+    from handlers import seb_link
+    from handlers.course_layout import load_layout
+    layout = load_layout(root)
+    rel, why = seb_link.link_page(root, layout, cfg)
+    if rel is None:
+        link = f"[{LINK_TEXT[_language(cfg)]}]({sitting.rel(sitting.exam.seb_file)})"
+        print(f"\nThe download link has no page to go on: {why}.\nPut it on a page outside the "
+              "sitting's module that students reach in an ordinary\nbrowser, such as the course "
+              f"start page. For a page at the course root:\n\n  {link}\n\nSet [exam] link_page "
+              "in config.toml to have it put there for you. cqs exam open\nrefuses until a page "
+              "links the file.")
+        return False
+    changed = False
+    for other in seb_link.pages_with_box(root, layout, sitting.dir):
+        if other != rel and seb_link.remove_box(os.path.join(root, other), sitting.dir):
+            print(f"\nTook the download box out of {other}.")
+            changed = True
+    path = os.path.join(root, rel)
+    box = seb_link.box_lines(_language(cfg), sitting.dir, sitting.name,
+                             seb_link.link_from(path, sitting.seb_path))
+    result = seb_link.put_box(path, sitting.dir, box)
+    if result == 'unchanged':
+        print(f"\n{rel} ({why}) has the download box already.")
+    else:
+        verb = ("Put a box with the download link at the top of" if result == 'added'
+                else "Updated the download box in")
+        print(f"\n{verb} {rel} ({why}). cqs exam close takes it out.")
+        changed = True
+    return changed
 
 
 # ---------------------------------------------------------------------------
@@ -237,7 +320,7 @@ def _quiz_text(language, meta, body):
     import yaml
     from handlers.exam_templates import QUIZ_HEADER
     block = yaml.safe_dump({'canvas': meta}, sort_keys=False, allow_unicode=True,
-                           default_flow_style=False)
+                           default_flow_style=False, width=4096)   # instructions on one line
     # Dates quoted, as authors write them: unquoted they read as text anyway, but
     # look like something YAML might turn into a date.
     block = re.sub(r'^(\s*\w+_at: )([^\'"\n]+)$', r'\1"\2"', block, flags=re.M)
@@ -309,6 +392,7 @@ def cmd_new(args):
         if key in exam_cfg and key not in meta:
             meta[key] = exam_cfg[key]
     meta.setdefault('result_view', {'restricted': True})
+    meta.setdefault('instructions', t.QUIZ_INSTRUCTIONS[language])
     kind = args.kind or ('re-exam' if earlier else 'exam')
     if kind == 'dry-run':
         meta['points'] = 0
@@ -330,6 +414,8 @@ def cmd_new(args):
     for file_name, text in files.items():
         with open(os.path.join(folder, file_name), 'w', encoding='utf-8', newline='\n') as f:
             f.write(text)
+    import shutil
+    shutil.copyfile(t.HOME_ICON_SOURCE, os.path.join(folder, t.HOME_ICON))
     write_order(root, name, [start_file, quiz_file, receipt_file])
     append_modules_line(root, name)
 
@@ -339,6 +425,7 @@ def cmd_new(args):
                                            ": write the questions here"))
     print(f"  {receipt_file:<16} the receipt page. Control word: {word} (for the exam supervisor)")
     print(f"  {'_module.yml':<16} sequential order and the exam: block")
+    print(f"  {t.HOME_ICON}  SEB's home button, shown on the start page and in the quiz")
     print(f"and listed it last in {MODULES_FILE}.")
     missing = [k for k in ('unlock_at', 'lock_at', 'time_limit') if k not in meta]
     if missing:
@@ -379,14 +466,18 @@ def _find_module(course, sitting):
 
 def _links_seb(root, sitting):
     """Does any file the sync includes link this sitting's .seb?"""
+    return bool(_pages_linking_seb(root, sitting))
+
+
+def _pages_linking_seb(root, sitting):
+    """The synced pages that link this sitting's .seb, course-relative."""
     from handlers.course_layout import load_layout
     from handlers.exam_sitting import _FENCED_RE, _LINK_RE
+    from handlers.seb_link import synced_pages
     target = os.path.normcase(os.path.normpath(sitting.seb_path))
-    layout = load_layout(root)
-    for rel in [p for m in layout.modules for p in m.item_paths()] + list(layout.root_items):
+    out = []
+    for rel in synced_pages(root, load_layout(root)):
         path = os.path.join(root, rel)
-        if not rel.lower().endswith(('.qmd', '.md')):
-            continue
         try:
             with open(path, 'r', encoding='utf-8') as f:
                 text = _FENCED_RE.sub('', f.read())
@@ -395,8 +486,17 @@ def _links_seb(root, sitting):
         for link in _LINK_RE.findall(text):
             link = link.partition('#')[0].strip()
             if link and os.path.normcase(os.path.normpath(os.path.join(os.path.dirname(path), link))) == target:
-                return True
-    return False
+                out.append(rel)
+                break
+    return out
+
+
+def _seb_uploaded(root, sitting, sync_map):
+    """Has the sync uploaded the .seb file as it is now?"""
+    from handlers.fingerprint import file_fingerprint
+    entry = (sync_map or {}).get(sitting.rel(sitting.exam.seb_file))
+    return (isinstance(entry, dict) and bool(entry.get('id'))
+            and entry.get('source_hash') == file_fingerprint(sitting.seb_path))
 
 
 def cmd_open(args):
@@ -411,10 +511,21 @@ def cmd_open(args):
         raise ExamError(f'"{sitting.dir}" is not ready:\n  - ' + "\n  - ".join(errors))
     if mapped_id(sync_map, sitting.rel(sitting.quiz)) is None:
         raise ExamError(f'"{sitting.dir}" has not been synced yet. Sync first.')
-    if not os.path.isfile(sitting.seb_path) and not args.force:
-        raise ExamError(f"{sitting.rel(sitting.exam.seb_file)} does not exist, so students have "
-                        f"no file to start SEB with. Make it first: cqs exam seb \"{sitting.dir}\" "
-                        "(or --force to open without it)")
+    seb = sitting.rel(sitting.exam.seb_file)
+    if not args.force:
+        if not os.path.isfile(sitting.seb_path):
+            raise ExamError(f"{seb} does not exist, so students have no file to start SEB with. "
+                            f"Make it first: cqs exam seb \"{sitting.dir}\" (or --force to open "
+                            "without it)")
+        if not _links_seb(root, sitting):
+            raise ExamError(f"no page the sync includes links {seb}, so students cannot download "
+                            f"it. cqs exam seb \"{sitting.dir}\" puts the link on the course's "
+                            "front page (or [exam] link_page), then sync. (--force to open "
+                            "anyway)")
+        if not _seb_uploaded(root, sitting, sync_map):
+            raise ExamError(f"{seb} is not in Canvas yet, or has changed since it was uploaded, "
+                            "so students would download an old file or none. Sync first. "
+                            "(--force to open anyway)")
     for level, message in problems:
         print(f"Warning: {message}")
 
@@ -436,9 +547,6 @@ def cmd_open(args):
             print(f"Warning: {sitting.rel(name)} still says unpublished: {why}")
     print(f'Published {", ".join(done)}.' if done else f'"{sitting.dir}" was published already.')
     print("The files say published: true now, so the next sync keeps it that way.")
-    if not _links_seb(root, sitting):
-        print(f"\nWarning: no synced page links {sitting.rel(sitting.exam.seb_file)}, so students "
-              "cannot download it. 'cqs exam seb' prints the line to paste.")
     print("\nCheck in Canvas that 'Detect multiple sessions' is on in the quiz's settings: the "
           "sync cannot set it.\nThe receipt page shows as locked in Student View until the quiz "
           "is submitted.")
@@ -534,6 +642,9 @@ def cmd_close(args):
     sync_map = load_sync_map(root)
     pages = [(name, mapped_id(sync_map, sitting.rel(name)))
              for name in dict.fromkeys(n for n in (start, receipt) if n and n != quiz)]
+    from handlers import seb_link
+    from handlers.course_layout import load_layout
+    boxed = seb_link.pages_with_box(root, load_layout(root), sitting.dir)
 
     print(f'Closing "{sitting.dir}":\n\nIn Canvas:')
     print(f'  - delete the module "{sitting.name}". The quiz stays, outside any module, with '
@@ -548,6 +659,8 @@ def cmd_close(args):
           "record of the sitting")
     print(f"  - {quiz} loses its completion_requirement, and {MODULE_SETTINGS_FILE} says "
           "state: closed")
+    for rel in boxed:
+        print(f"  - {rel}: the box with the download link to {sitting.exam.seb_file} is taken out")
     if args.dry_run:
         print("\nNothing was changed (--dry-run).")
         return 0
@@ -584,16 +697,24 @@ def cmd_close(args):
     if not _mark_closed(os.path.join(sitting.path, MODULE_SETTINGS_FILE)):
         print(f"Warning: write 'state: closed' under exam: in {sitting.rel(MODULE_SETTINGS_FILE)} "
               "by hand, so the folder is known as a closed sitting.")
+    unboxed = [rel for rel in boxed if seb_link.remove_box(os.path.join(root, rel), sitting.dir)]
+    for rel in unboxed:
+        print(f"Took the download box out of {rel}.")
+    linking = _pages_linking_seb(root, sitting) if sitting.seb_path else []
     print(f'\n"{sitting.dir}" is closed.')
+    if linking:
+        print(f"\nRemove the link to {sitting.rel(sitting.exam.seb_file)} from "
+              f"{', '.join(linking)} by hand, so no student starts SEB with it again; cqs check "
+              "points it out.")
+    if unboxed or linking:
+        print(f"Then sync. Until you do, Canvas still shows the download link. The sync also "
+              f"deletes\n{sitting.exam.seb_file} from Canvas's files once no page links it.")
     print("\nBefore releasing the results, open every attempt's log in Canvas (the quiz's "
           "Moderate page, View log).\nCanvas does not check that the quiz was taken in SEB: a "
           "session in another browser than SEB\nmeans it was opened outside it, and a second "
           "session needs a restart noted by the supervisor at\nthe same time. Save the logs you "
           "follow up (PDF or screenshot): Canvas keeps them only for a while.")
     print("\nThen release the results through the quiz's result_view and a sync.")
-    if os.path.isfile(sitting.seb_path) and _links_seb(root, sitting):
-        print(f"Remove the link to {sitting.rel(sitting.exam.seb_file)} from the course pages, so "
-              "no student starts SEB with it again; cqs check points it out.")
     return 0
 
 
@@ -630,7 +751,8 @@ def main():
 
     p = sub.add_parser('open', help='Publish the sitting on exam day. Writes Canvas.')
     p.add_argument('sitting', nargs='?')
-    p.add_argument('--force', action='store_true', help='Open it although its .seb file is missing')
+    p.add_argument('--force', action='store_true',
+                   help='Open it although students cannot download its .seb file yet')
     p.set_defaults(func=cmd_open)
 
     p = sub.add_parser('close', help='After the exam: delete its pages and module, keep the '

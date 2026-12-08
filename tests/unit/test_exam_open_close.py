@@ -13,6 +13,8 @@ import exam
 from handlers.content_utils import load_sync_map, save_sync_map
 from handlers.course_layout import load_layout
 from handlers.exam_sitting import course_sitting_problems, find_sittings
+from handlers.fingerprint import file_fingerprint
+from handlers.seb_link import begin_line, box_lines
 from tests.unit.test_exam_sitting import QUIZ, SITTING, _course
 
 PAST_QUIZ = QUIZ.replace('lock_at: "2027-01-15T12:00"', 'lock_at: "2026-01-15T12:00"')
@@ -70,13 +72,16 @@ def setup(tmp_path, monkeypatch):
     from handlers import dates
     dates.reset_cache()
     (tmp_path / "_modules.yml").write_text(f'- "Start.qmd"\n- "{SITTING}"   # tentan\n', encoding="utf-8")
-    save_sync_map(str(tmp_path), {"Start.qmd": {"id": 5},
-                                  f"{SITTING}/seb_start.qmd": {"id": 11},
-                                  f"{SITTING}/tentaquiz.qmd": {"id": 22},
-                                  f"{SITTING}/kvitto.qmd": {"id": 33}})
     seb = {"quitURL": "https://x/courses/1/pages/seb-quit-k7f3q9xa",
            "URLFilterRules": [{"action": 1, "expression": "x/courses/1/assignments/22"}]}
     (d / "GM-Tentamen.seb").write_bytes(plistlib.dumps(seb))
+    # The sync has uploaded the .seb with the start page that links it.
+    save_sync_map(str(tmp_path), {"Start.qmd": {"id": 5},
+                                  f"{SITTING}/seb_start.qmd": {"id": 11},
+                                  f"{SITTING}/tentaquiz.qmd": {"id": 22},
+                                  f"{SITTING}/kvitto.qmd": {"id": 33},
+                                  f"{SITTING}/GM-Tentamen.seb": {
+                                      "id": 99, "source_hash": file_fingerprint(str(d / "GM-Tentamen.seb"))}})
     course = _Course(_module())
     monkeypatch.setattr(exam, "_canvas_course", lambda root, cid: course)
     yield tmp_path, d, course
@@ -133,11 +138,34 @@ class TestOpen:
         assert _run(monkeypatch, root, "open") == 2
         assert "Sync first" in capsys.readouterr().err
 
-    def test_warns_when_no_page_links_the_file(self, setup, monkeypatch, capsys):
-        root, _, _ = setup
+    def test_refused_when_no_page_links_the_file(self, setup, monkeypatch, capsys):
+        """The trial: the file was written but linked nowhere, so the student had nothing
+        to download."""
+        root, _, course = setup
         (root / "Start.qmd").write_text('---\ntitle: "Start"\ncanvas:\n  type: page\n---\n', encoding="utf-8")
-        _run(monkeypatch, root, "open")
-        assert "cannot download" in capsys.readouterr().out
+        assert _run(monkeypatch, root, "open") == 2
+        err = capsys.readouterr().err
+        assert "cannot download" in err and "front page" in err
+        assert not course.module.published
+        assert _run(monkeypatch, root, "open", "--force") == 0
+
+    def test_refused_until_the_file_is_uploaded(self, setup, monkeypatch, capsys):
+        root, _, course = setup
+        sync_map = load_sync_map(str(root))
+        del sync_map[f"{SITTING}/GM-Tentamen.seb"]
+        save_sync_map(str(root), sync_map)
+        assert _run(monkeypatch, root, "open") == 2
+        assert "Sync first" in capsys.readouterr().err and not course.module.published
+
+    def test_refused_when_the_file_changed_since_it_was_uploaded(self, setup, monkeypatch, capsys):
+        """cqs exam seb --force after the sync: students would download the old file."""
+        root, d, course = setup
+        (d / "GM-Tentamen.seb").write_bytes(plistlib.dumps({
+            "quitURL": "https://x/courses/1/pages/seb-quit-k7f3q9xa", "allowQuit": True,
+            "URLFilterRules": [{"action": 1, "expression": "x/courses/1/assignments/22"}]}))
+        assert _run(monkeypatch, root, "open") == 2
+        assert "changed since it was uploaded" in capsys.readouterr().err
+        assert not course.module.published
 
 
 class TestClose:
@@ -167,6 +195,31 @@ class TestClose:
         assert s.exam.closed and not s.is_module
         assert load_layout(str(root)).root_items == ["Start.qmd", f"{SITTING}/tentaquiz.qmd"]
         assert "Remove the link" in capsys.readouterr().out
+
+    def test_close_takes_the_download_box_out(self, setup, monkeypatch, capsys):
+        """The trial: close left the link on the start page, so a student could start SEB
+        with the closed sitting's file."""
+        root, _, _ = setup
+        start = root / "Start.qmd"
+        before = '---\ntitle: "Start"\ncanvas:\n  type: page\n---\n\nWelcome.\n'
+        box = box_lines("swedish", SITTING, SITTING, f"{SITTING}/GM-Tentamen.seb")
+        start.write_text(before.replace("\nWelcome.", "\n" + "\n".join(box) + "\n\nWelcome."),
+                         encoding="utf-8")
+        assert _run(monkeypatch, root, "close", "--dry-run") == 0
+        assert "Start.qmd: the box with the download link" in capsys.readouterr().out
+        assert begin_line(SITTING) in start.read_text(encoding="utf-8")
+        assert _run(monkeypatch, root, "close", "--yes") == 0
+        assert start.read_text(encoding="utf-8") == before
+        out = capsys.readouterr().out
+        assert "Took the download box out of Start.qmd" in out
+        assert "Then sync" in out and "Remove the link" not in out
+
+    def test_a_link_written_by_hand_is_pointed_out(self, setup, monkeypatch, capsys):
+        root, _, _ = setup
+        assert _run(monkeypatch, root, "close", "--yes") == 0
+        out = capsys.readouterr().out
+        assert f"Remove the link to {SITTING}/GM-Tentamen.seb from Start.qmd by hand" in out
+        assert "Then sync" in out
 
     def test_after_close_cqs_check_only_asks_to_remove_the_link(self, setup, monkeypatch):
         from validate_content import validate_path

@@ -155,6 +155,11 @@ class NewQuizHandler(BaseHandler):
         # Build quiz payload with the user's published state directly.
         quiz_payload = self._build_quiz_payload(
             title, published, canvas_meta, resolve_timezone(course, content_root))
+        # A local image or file in the instructions (an exam sitting's |◀ button) gets
+        # its Canvas address, as on a page. process_content above uploaded it already.
+        if quiz_payload.get('instructions'):
+            quiz_payload['instructions'] = process_content(
+                str(quiz_payload['instructions']), base_path, course, content_root=content_root)
 
         if needs_update:
             # Render question content through Quarto (LaTeX, markdown, images)

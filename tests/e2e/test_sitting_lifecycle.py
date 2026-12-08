@@ -18,6 +18,7 @@ import pytest
 from handlers.content_utils import load_sync_map
 from handlers.course_layout import load_layout
 from handlers.exam_sitting import course_sitting_problems, find_sittings
+from handlers.new_quiz_api import NewQuizAPIClient
 from tests.e2e.canvas_helpers import run_sync
 
 pytestmark = pytest.mark.canvas
@@ -27,6 +28,8 @@ DATE = "2026-01-15"                  # in the past: the quiz is over, so close n
 SITTING = f"{NAME} {DATE}"
 QUESTION = (':::: {.question name="Addition" points_possible="1"}\n\nWhat is 1 + 1?\n\n'
             '- [x] 2\n- [ ] 3\n\n::::\n')
+SEB_FILE = "MECH201-E2E-Tentamen-2026-01-15.seb"
+INFO_TITLE = f"{SITTING} information"     # the page outside the sitting with the download box
 
 
 def _exam(root, *argv):
@@ -53,7 +56,7 @@ def _sync(root, creds, rel):
     assert result.returncode == 0, f"sync of {rel} failed:\n{result.stdout}\n{result.stderr}"
 
 
-def _cleanup(course, page_ids):
+def _cleanup(course, page_ids, file_ids=()):
     module = _module(course)
     if module:
         module.delete()
@@ -62,24 +65,44 @@ def _cleanup(course, page_ids):
             course.get_page(pid).delete()
         except Exception:
             pass
+    for fid in file_ids:
+        try:
+            course.get_file(fid).delete()
+        except Exception:
+            pass
     for a in course.get_assignments(search_term=SITTING):
         if a.name == SITTING:
             a.delete()
+
+
+def _next_after(course, assignment_id):
+    """The item Canvas's Next button under an assignment leads to, from the module
+    item sequence the button is drawn from."""
+    resp = course._requester.request(
+        "GET", f"courses/{course.id}/module_item_sequence",
+        asset_type="Assignment", asset_id=assignment_id)
+    items = resp.json().get("items") or []
+    return (items[0] or {}).get("next") if items else None
 
 
 @pytest.fixture(scope="module")
 def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
     creds = e2e_credentials
     root = tmp_path_factory.mktemp("sitting_course")
+    # The download box goes on Info.qmd, not the front page: syncing a front page would
+    # replace the fixture course's own.
     (root / "config.toml").write_text(
         f'course_id = {creds["course_id"]}\ncourse_code = "MECH201"\nlanguage = "swedish"\n'
-        'timezone = "Europe/Stockholm"\n[seb]\nlogin_hosts = ["login.microsoftonline.com"]\n',
+        'timezone = "Europe/Stockholm"\n[exam]\nlink_page = "Info.qmd"\n'
+        '[seb]\nlogin_hosts = ["login.microsoftonline.com"]\n',
         encoding="utf-8")
-    (root / "_modules.yml").write_text("# The E2E sitting course\n", encoding="utf-8")
+    (root / "_modules.yml").write_text("# The E2E sitting course\n- Info.qmd\n", encoding="utf-8")
+    (root / "Info.qmd").write_text(f'---\ntitle: "{INFO_TITLE}"\ncanvas:\n  type: page\n---\n\n'
+                                   'Om tentan.\n', encoding="utf-8")
     saved_env = {k: os.environ.get(k) for k in ("CANVAS_API_URL", "CANVAS_API_TOKEN")}
     os.environ["CANVAS_API_URL"] = creds["api_url"]
     os.environ["CANVAS_API_TOKEN"] = creds["api_token"]
-    state, page_ids = {}, []
+    state, page_ids, file_ids = {}, [], []
     try:
         rc, out = _exam(root, "new", NAME, "--date", DATE, "--start", "08:00", "--end", "12:00")
         assert rc == 0, out
@@ -97,6 +120,9 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
         sync_map = load_sync_map(str(root))
         ids = {n: sync_map[f"{SITTING}/{n}"]["id"] for n in ("seb_start.qmd", "tentaquiz.qmd", "kvitto.qmd")}
         page_ids[:] = [ids["seb_start.qmd"], ids["kvitto.qmd"]]
+        icon = sync_map.get(f"{SITTING}/seb_home_button.png") or {}
+        if icon.get("id"):
+            file_ids.append(icon["id"])
         state["ids"] = ids
         module = _module(canvas_course)
         state["synced"] = {
@@ -104,13 +130,30 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
             "items": list(module.get_module_items()) if module else [],
             "receipt": canvas_course.get_page(ids["kvitto.qmd"]),
             "start": canvas_course.get_page(ids["seb_start.qmd"]),
+            "next_after_quiz": _next_after(canvas_course, ids["tentaquiz.qmd"]),
+            "instructions": NewQuizAPIClient(creds["api_url"], creds["api_token"]).get_quiz(
+                creds["course_id"], ids["tentaquiz.qmd"]).get("instructions") or "",
         }
 
+        # Before cqs exam seb, open refuses: there is no file to download yet.
+        state["open_too_early_rc"], state["open_too_early_out"] = _exam(root, "open")
+
         state["seb_rc"], state["seb_out"] = _exam(root, "seb", "--no-password")
-        seb_path = d / "MECH201-E2E-Tentamen-2026-01-15.seb"
+        seb_path = d / SEB_FILE
         state["seb"] = plistlib.loads(seb_path.read_bytes()) if seb_path.exists() else None
+        state["info_after_seb"] = (root / "Info.qmd").read_text(encoding="utf-8")
         state["check_after_seb"] = course_sitting_problems(
             str(root), load_layout(str(root)), load_sync_map(str(root)))
+
+        # The sync uploads the .seb with the page that links it.
+        _sync(root, creds, "Info.qmd")
+        sync_map = load_sync_map(str(root))
+        page_ids.append(sync_map["Info.qmd"]["id"])
+        seb_entry = sync_map.get(f"{SITTING}/{SEB_FILE}") or {}
+        if seb_entry.get("id"):
+            file_ids.append(seb_entry["id"])
+        state["seb_file_id"] = seb_entry.get("id")
+        state["info_page"] = canvas_course.get_page(sync_map["Info.qmd"]["id"])
 
         state["open_rc"], state["open_out"] = _exam(root, "open")
         module = _module(canvas_course)
@@ -130,7 +173,11 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
             "quiz": canvas_course.get_assignment(ids["tentaquiz.qmd"]),
             "modules_yml": (root / "_modules.yml").read_text(encoding="utf-8"),
             "sitting": find_sittings(str(root))[0],
+            "info": (root / "Info.qmd").read_text(encoding="utf-8"),
         }
+        # The page without the box, synced: Canvas no longer links the file.
+        _sync(root, creds, "Info.qmd")
+        state["info_page_after_close"] = canvas_course.get_page(page_ids[-1])
 
         # The quiz stays sync-managed: a sync after the close finds it again.
         _sync(root, creds, f"{SITTING}/tentaquiz.qmd")
@@ -143,7 +190,7 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
         state["root"] = root
         yield state
     finally:
-        _cleanup(canvas_course, page_ids)
+        _cleanup(canvas_course, page_ids, file_ids)
         for k, v in saved_env.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -179,6 +226,25 @@ class TestNewAndSync:
         assert f"/assignments/{lifecycle['ids']['tentaquiz.qmd']}" in body
         assert f"/pages/{lifecycle['synced']['receipt'].url}" in body
 
+    def test_next_after_the_quiz_is_the_receipt_page(self, lifecycle):
+        """Canvas's Next button under the quiz: the student's way to the receipt page once
+        the quiz is submitted. Whether SEB follows it is for the next trial."""
+        nxt = lifecycle["synced"]["next_after_quiz"]
+        assert nxt is not None, "Canvas shows no Next button under the quiz"
+        assert nxt.get("type") == "Page" and nxt.get("title") == f"Inlämnad: {SITTING}", nxt
+
+    def test_the_quiz_says_how_to_reach_the_receipt_page_with_the_icon(self, lifecycle):
+        """The instructions name SEB's home button and show it, uploaded to Canvas."""
+        html = lifecycle["synced"]["instructions"]
+        assert "När du har lämnat in" in html, html
+        assert 'alt="|◀"' in html and "/files/" in html and "seb_home_button.png\"" not in html, html
+
+    def test_the_start_page_shows_the_icon(self, lifecycle):
+        import re
+        body = lifecycle["synced"]["start"].body
+        img = re.search(r'<img[^>]*alt="\|◀"[^>]*>', body)
+        assert img and "/files/" in img.group(0), body
+
 
 class TestSebFile:
 
@@ -205,8 +271,32 @@ class TestSebFile:
     def test_cqs_check_is_satisfied(self, lifecycle):
         assert lifecycle["check_after_seb"] == {}
 
+    def test_blocked_pages_show_their_address(self, lifecycle):
+        assert lifecycle["seb"]["browserWindowShowURL"] == 1
+
+    def test_canvas_login_is_let_through(self, lifecycle):
+        """The redirects from <host>/login, followed for real: none is blocked."""
+        out = lifecycle["seb_out"]
+        assert "redirects from /login are let through" in out, out
+        exprs = [r["expression"] for r in lifecycle["seb"]["URLFilterRules"]]
+        assert any(e.endswith("/SAML2/*") for e in exprs)
+
+    def test_the_download_box_is_on_the_link_page(self, lifecycle):
+        from handlers.seb_link import begin_line
+        text = lifecycle["info_after_seb"]
+        assert begin_line(SITTING) in text and f"]({SITTING}/{SEB_FILE})" in text
+
+    def test_the_sync_uploads_the_file_with_the_page(self, lifecycle):
+        fid = lifecycle["seb_file_id"]
+        assert fid, "the sync map has no Canvas file for the .seb"
+        assert f"/files/{fid}" in lifecycle["info_page"].body
+
 
 class TestOpen:
+
+    def test_refused_before_there_is_a_file_to_download(self, lifecycle):
+        assert lifecycle["open_too_early_rc"] == 2, lifecycle["open_too_early_out"]
+        assert "cqs exam seb" in lifecycle["open_too_early_out"]
 
     def test_published(self, lifecycle):
         o = lifecycle["opened"]
@@ -225,6 +315,15 @@ class TestClose:
 
     def test_the_quiz_stays(self, lifecycle):
         assert lifecycle["closed"]["quiz"].name == SITTING
+
+    def test_the_download_box_is_taken_out(self, lifecycle):
+        """The trial: close left the link, so a student could start SEB with a closed
+        sitting's file."""
+        from handlers.seb_link import begin_line
+        assert begin_line(SITTING) not in lifecycle["closed"]["info"]
+        assert SEB_FILE not in lifecycle["closed"]["info"]
+        assert "Took the download box out of Info.qmd" in lifecycle["close_out"]
+        assert f"/files/{lifecycle['seb_file_id']}" not in lifecycle["info_page_after_close"].body
 
     def test_the_quiz_is_listed_alone(self, lifecycle):
         c = lifecycle["closed"]
