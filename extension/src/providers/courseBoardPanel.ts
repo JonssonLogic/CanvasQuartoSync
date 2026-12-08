@@ -26,6 +26,8 @@ import {
 let currentPanel: vscode.WebviewPanel | undefined;
 let extContext: vscode.ExtensionContext | undefined;
 let askedToConvert = false;
+/** Global state: the teacher closed the drag hint. */
+const HINT_KEY = 'cqs.courseBoard.dragHintClosed';
 const log = vscode.window.createOutputChannel('CQS Course Board');
 
 
@@ -219,6 +221,8 @@ export async function openCourseBoard(context: vscode.ExtensionContext): Promise
       await handleBoardOp(extensionPath, msg.op);
     } else if (msg.type === 'convert') {
       await handleConvert(extensionPath);
+    } else if (msg.type === 'dismissHint') {
+      await extContext?.globalState.update(HINT_KEY, true);
     }
   });
 
@@ -1306,25 +1310,32 @@ function renderBody(data: StructureData): string {
     ? (data.course_code ? esc(data.course_code) + ' &mdash; ' + esc(data.course_name || '') : esc(data.course_name || ''))
     : 'Course Board';
   h += '<h1>' + courseTitle + '</h1>';
+  // The subtitle is for the teacher: term, students, whether the course is
+  // open. The course id and the layout mode are for whoever debugs it, so
+  // they are in the tooltip.
   const infoParts: string[] = [];
   if (online) {
-    infoParts.push('ID: ' + data.course_id);
+    if (data.term) infoParts.push(esc(data.term));
     if (data.total_students != null) infoParts.push(data.total_students + ' students');
-    if (data.term) infoParts.push('Term: ' + esc(data.term));
-    if (data.workflow_state) infoParts.push(esc(data.workflow_state));
+    const courseState: Record<string, string> = {
+      available: 'Course published', unpublished: 'Course not published',
+      completed: 'Course concluded', deleted: 'Course deleted',
+    };
+    if (data.workflow_state) infoParts.push(esc(courseState[data.workflow_state] || data.workflow_state));
   } else {
     infoParts.push('Not connected to Canvas');
   }
   infoParts.push(data.modules.length + ' modules');
   infoParts.push(online ? canvasItems + ' items' : allItems.length + ' local files');
-  infoParts.push(ordered ? 'order files' : 'NN_ prefixes');
   if (online) {
     // Say plainly whether the Canvas side was compared, so "In sync" cannot be
     // read as a promise the panel never made.
     const driftChecked = data.modules.some(m => m.items.some(i => i.canvas_drift != null));
-    infoParts.push(driftChecked ? 'Canvas checked' : 'Canvas not checked');
+    infoParts.push(driftChecked ? 'Canvas content compared' : 'Canvas content not compared yet');
   }
-  h += '<div class="subtitle">' + infoParts.join(' &middot; ') + '</div>';
+  const infoTip = (online ? 'Canvas course id ' + data.course_id + '. ' : '')
+    + (ordered ? 'Order from _modules.yml and _order.yml.' : 'Order from NN_ prefixes in file and folder names.');
+  h += '<div class="subtitle" title="' + esc(infoTip) + '">' + infoParts.join(' &middot; ') + '</div>';
   h += '</div>' + headerButtons(online) + '</div>';
 
   // What is wrong, and what to do: config and connection first, then the
@@ -1367,9 +1378,12 @@ function renderBody(data: StructureData): string {
     + ' onkeydown="if(event.key===\'Escape\'){clearFilters();}">';
   h += '</div>';
   h += '<div class="no-match">No rows match. <button class="filter-clear-inline" onclick="clearFilters()">Show all</button></div>';
-  if (ordered) {
-    h += '<div class="hint">Drag modules by their handle and items by their row to reorder, or into another module to move them. '
-      + 'It changes the order files and folders only; the next sync applies it in Canvas.</div>';
+  // Once read, it is closed for good: the choice is kept in the extension's
+  // global state, so it stays closed in every course.
+  if (ordered && !extContext?.globalState.get<boolean>(HINT_KEY)) {
+    h += '<div class="hint"><span>Drag modules by their handle and items by their row to reorder, or into another module to move them. '
+      + 'Nothing changes in Canvas until the next sync.</span>'
+      + '<button class="hint-close" onclick="dismissHint()" title="Hide this hint">' + ci('close') + '</button></div>';
   }
 
   // Modules
@@ -1598,7 +1612,10 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .drag-handle{cursor:grab;color:var(--vscode-descriptionForeground);font-size:14px;padding-right:2px}
 .module-header[draggable="true"]{cursor:grab}
 .drop-empty{grid-column:1/-1;padding:8px 14px;font-size:12px;color:var(--vscode-descriptionForeground);font-style:italic}
-.hint{font-size:12px;color:var(--vscode-descriptionForeground);margin:-6px 0 14px}
+.hint{font-size:12px;color:var(--vscode-descriptionForeground);margin:-6px 0 14px;display:flex;align-items:flex-start;gap:8px}
+.hint-close{background:none;border:none;color:var(--vscode-descriptionForeground);cursor:pointer;padding:1px 3px;border-radius:3px;display:inline-flex;flex:none}
+.hint-close:hover{background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,0.1));color:var(--vscode-foreground)}
+.hint-close .codicon{font-size:12px}
 .header-btns{display:flex;gap:8px}
 .refresh-btn:disabled{opacity:0.45;cursor:default}
 /* A theme that leaves the secondary colours undefined would leave these as bare
@@ -1807,6 +1824,7 @@ document.addEventListener('keydown',function(e){
 var scrollTimer=null;
 window.addEventListener('scroll',function(){clearTimeout(scrollTimer);scrollTimer=setTimeout(saveView,150)});
 function openFile(p){vscode.postMessage({type:"openFile",path:p})}
+function dismissHint(){var h=document.querySelector('.hint');if(h)h.remove();vscode.postMessage({type:"dismissHint"})}
 function refresh(){vscode.postMessage({type:"refresh"})}
 function openUrl(u){vscode.postMessage({type:"openUrl",url:u})}
 // The board is drawn again when the work is done, which clears these marks.
