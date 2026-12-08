@@ -31,7 +31,7 @@ import hashlib
 import requests
 from html import unescape
 from urllib.parse import unquote, urlparse, urljoin
-from handlers.content_utils import canvas_file_name, record_file
+from handlers.content_utils import canvas_file_name, record_file, save_module_item_record
 
 from canvasapi import Canvas
 
@@ -1180,11 +1180,15 @@ def import_course(course, output_path: str, dry_run: bool = False, include_types
                     url = getattr(item, 'external_url', '')
                     new_tab = getattr(item, 'new_tab', False)
                     content = generate_external_link_qmd(item_title, url, published, new_tab)
-                    _record(written, _write_qmd(mod_dir, item_prefix, safe_item_name, content, dry_run))
+                    filename = _write_qmd(mod_dir, item_prefix, safe_item_name, content, dry_run)
+                    _record_module_item(output_path, mod_dir, filename, item, 'external_url', dry_run)
+                    _record(written, filename)
 
                 elif item_type == 'SubHeader':
                     content = generate_subheader_qmd(item_title, published, indent)
-                    _record(written, _write_qmd(mod_dir, item_prefix, safe_item_name, content, dry_run, ext='.md'))
+                    filename = _write_qmd(mod_dir, item_prefix, safe_item_name, content, dry_run, ext='.md')
+                    _record_module_item(output_path, mod_dir, filename, item, 'subheader', dry_run)
+                    _record(written, filename)
 
                 elif item_type == 'ExternalTool':
                     # External tools (LTI) - save as external link with a note
@@ -1208,6 +1212,24 @@ def import_course(course, output_path: str, dry_run: bool = False, include_types
     _write_layout(output_path, ordered, layout_entries, orders, dry_run)
 
     logger.info("[bold green]Import complete.[/bold green]")
+
+
+def _record_module_item(content_root, mod_dir, filename, item, kind, dry_run):
+    """Record an imported subheader or link as that Canvas module item (#46).
+
+    The file was written from the item, so the two agree as of now. Without the
+    record the board has nothing to compare and shows the row as "Unknown", and
+    the first sync has to find the item again by title.
+    """
+    if dry_run or not filename or getattr(item, 'id', None) is None:
+        return
+    from handlers.fingerprint import source_fingerprint
+    path = os.path.join(mod_dir, filename)
+    try:
+        save_module_item_record(content_root, path, item.id, kind,
+                                source_fingerprint(path, content_root))
+    except Exception as e:
+        logger.warning("    Could not record %s in the sync map: %s", filename, e)
 
 
 def _record(written, filename):

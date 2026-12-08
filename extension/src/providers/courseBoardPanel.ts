@@ -50,6 +50,9 @@ interface ModuleItem {
   canvas_drift?: boolean | null;
   // Subheaders and external links: how Canvas differs from the file (#46).
   drift_detail?: string;
+  // Subheaders and external links with no sync record: does Canvas agree
+  // with the file? true agrees, false differs (drift_detail says how).
+  matches_file?: boolean;
   // A file outside modules (#60): no module item; content_id is its own id.
   root?: boolean;
   canvas_kind?: string;
@@ -876,6 +879,24 @@ function syncStatus(item: ModuleItem): { cls: string; text: string; title: strin
     };
   }
 
+  // A subheader or link nobody has synced yet: no record says which side
+  // moved, but the two can still be compared, and that is all a status needs.
+  if (item.matches_file === true) {
+    return {
+      cls: 'in-sync',
+      text: 'In sync',
+      title: 'Canvas matches the file. No sync has recorded it yet; the next one will.',
+    };
+  }
+  if (item.matches_file === false) {
+    return {
+      cls: 'differs',
+      text: 'Differs',
+      title: 'Canvas and the file differ: ' + (item.drift_detail || 'details unknown')
+        + '. No sync record says which side changed. Syncing puts the file version in Canvas.',
+    };
+  }
+
   const syncTime = item.last_synced_at ? new Date(item.last_synced_at).getTime() : 0;
   const localTime = item.local_mtime ? new Date(item.local_mtime).getTime() : 0;
   const canvasTime = item.updated_at ? new Date(item.updated_at).getTime() : 0;
@@ -950,7 +971,7 @@ function needsSummary(items: ModuleItem[]): string {
   const cls = items.map(i => i.included === false ? 'excluded' : syncStatus(i).cls);
   const n = (...c: string[]) => cls.filter(x => c.includes(x)).length;
   const parts: string[] = [];
-  const toSync = n('local-newer', 'not-synced');
+  const toSync = n('local-newer', 'not-synced', 'differs');
   if (toSync) parts.push(toSync + ' to sync');
   if (n('canvas-newer')) parts.push(n('canvas-newer') + ' changed in Canvas');
   if (n('check-canvas')) parts.push(n('check-canvas') + ' to check');
@@ -1435,7 +1456,7 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .header{position:sticky;top:0;z-index:200;background:var(--vscode-editor-background);display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;padding:12px 0;border-bottom:1px solid var(--vscode-widget-border)}
 .header h1{font-size:18px;font-weight:600}
 .header .subtitle{font-size:12px;color:var(--vscode-descriptionForeground);margin-top:2px}
-.refresh-btn{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:none;padding:6px 14px;border-radius:4px;cursor:pointer;font-size:12px}
+.refresh-btn{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:1px solid transparent;padding:6px 14px;border-radius:4px;cursor:pointer;font-size:12px}
 .refresh-btn:hover{background:var(--vscode-button-hoverBackground)}
 .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
 .dot.local{background:#198754}.dot.canvas-only{background:#dc3545}.dot.not-synced{background:#0d6efd}.dot.canvas-newer{background:#ffc107}.dot.local-newer{background:#20c997}.dot.unpublished{background:#6c757d}
@@ -1466,7 +1487,10 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .hint{font-size:12px;color:var(--vscode-descriptionForeground);margin:-6px 0 14px}
 .header-btns{display:flex;gap:8px}
 .refresh-btn:disabled{opacity:0.45;cursor:default}
-.refresh-btn.secondary{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}
+/* A theme that leaves the secondary colours undefined would leave these as bare
+   text: the fallbacks and the border keep them buttons, as on the rows. */
+.refresh-btn.secondary{background:var(--vscode-button-secondaryBackground,#3a3d41);color:var(--vscode-button-secondaryForeground,var(--vscode-foreground));border:1px solid var(--vscode-button-border,var(--vscode-panel-border,#555))}
+.refresh-btn.secondary:hover:not(:disabled){background:var(--vscode-button-secondaryHoverBackground,#45494e)}
 .banner{display:flex;gap:12px;align-items:flex-start;padding:10px 14px;border-radius:6px;margin-bottom:12px;border:1px solid}
 .banner.error{background:rgba(220,53,69,0.10);border-color:rgba(220,53,69,0.5)}
 .banner.warning{background:rgba(255,193,7,0.10);border-color:rgba(255,193,7,0.5)}
@@ -1498,6 +1522,7 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .item .status.in-sync{color:var(--vscode-descriptionForeground);font-weight:400}
 .item .status.in-sync::before{opacity:0.5}
 .item .status.local-newer{color:var(--vscode-gitDecoration-addedResourceForeground,#81b88b)}
+.item .status.differs{color:var(--vscode-editorWarning-foreground,#cca700)}
 .item .status.not-synced{color:var(--vscode-textLink-foreground,#3794ff)}
 .item .status.canvas-newer{color:var(--vscode-editorWarning-foreground,#cca700)}
 .item .status.check-canvas{color:var(--vscode-editorWarning-foreground,#cca700);font-weight:400}

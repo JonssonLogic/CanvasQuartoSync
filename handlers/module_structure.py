@@ -620,6 +620,15 @@ def fetch_module_structure(course, content_root: str,
                 row['canvas_drift'] = bool(differences)
                 if differences:
                     row['drift_detail'] = '; '.join(differences)
+        elif item_type in MODULE_ONLY_TYPES and local_path and row['local_changed'] is None:
+            # No sync record (an imported link, or one synced before #46), so
+            # there is no last sync to say which side moved. The comparison
+            # itself needs none: Canvas and the file either agree or not.
+            differences = module_only_drift(item, os.path.join(content_root, local_path.replace('/', os.sep)))
+            if differences is not None:
+                row['matches_file'] = not differences
+                if differences:
+                    row['drift_detail'] = '; '.join(differences)
         return row
 
     def _module_rows(module, items, lm):
