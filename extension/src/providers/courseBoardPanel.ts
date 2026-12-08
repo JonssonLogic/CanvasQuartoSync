@@ -1583,10 +1583,8 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .header{position:sticky;top:0;z-index:200;background:var(--vscode-editor-background);display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;padding:12px 0;border-bottom:1px solid var(--vscode-widget-border)}
 .header h1{font-size:18px;font-weight:600}
 .header .subtitle{font-size:12px;color:var(--vscode-descriptionForeground);margin-top:2px}
-.refresh-btn{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:1px solid transparent;padding:6px 14px;border-radius:4px;cursor:pointer;font-size:12px}
+.refresh-btn{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:1px solid var(--vscode-button-border,transparent);padding:6px 14px;border-radius:4px;cursor:pointer;font-size:12px}
 .refresh-btn:hover{background:var(--vscode-button-hoverBackground)}
-.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
-.dot.local{background:#198754}.dot.canvas-only{background:#dc3545}.dot.not-synced{background:#0d6efd}.dot.canvas-newer{background:#ffc107}.dot.local-newer{background:#20c997}.dot.unpublished{background:#6c757d}
 .module{margin-bottom:16px;border:1px solid var(--vscode-widget-border);border-radius:6px;overflow:hidden}
 .module-header{background:var(--vscode-sideBar-background);padding:10px 14px;font-weight:600;font-size:14px;display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
 .module-header:hover{background:var(--vscode-list-hoverBackground)}
@@ -1597,8 +1595,8 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 /* A module's state is read, like a row's status: coloured text with a dot. */
 .mod-state{font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .mod-state::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
-.mod-state.new{color:var(--vscode-gitDecoration-addedResourceForeground,#81b88b)}
-.mod-state.canvas-only{color:var(--vscode-gitDecoration-deletedResourceForeground,#c74e39)}
+.mod-state.new{color:var(--cqs-ok)}
+.mod-state.canvas-only{color:var(--cqs-bad)}
 /* Columns: checkbox, icon, title, Canvas link, synced, status, actions.
    The title keeps a real minimum width and takes the rest; the breakpoint at
    the end of this sheet drops the synced time on narrow panels. */
@@ -1623,13 +1621,13 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .refresh-btn.secondary{background:var(--vscode-button-secondaryBackground,#3a3d41);color:var(--vscode-button-secondaryForeground,var(--vscode-foreground));border:1px solid var(--vscode-button-border,var(--vscode-panel-border,#555))}
 .refresh-btn.secondary:hover:not(:disabled){background:var(--vscode-button-secondaryHoverBackground,#45494e)}
 .banner{display:flex;gap:12px;align-items:flex-start;padding:10px 14px;border-radius:6px;margin-bottom:12px;border:1px solid}
-.banner.error{background:rgba(220,53,69,0.10);border-color:rgba(220,53,69,0.5)}
-.banner.warning{background:rgba(255,193,7,0.10);border-color:rgba(255,193,7,0.5)}
-.banner.info{background:rgba(13,110,253,0.08);border-color:rgba(13,110,253,0.4)}
+.banner.error{background:color-mix(in srgb,var(--cqs-danger) 10%,transparent);border-color:color-mix(in srgb,var(--cqs-danger) 50%,transparent)}
+.banner.warning{background:color-mix(in srgb,var(--cqs-warn) 10%,transparent);border-color:color-mix(in srgb,var(--cqs-warn) 50%,transparent)}
+.banner.info{background:color-mix(in srgb,var(--cqs-info) 8%,transparent);border-color:color-mix(in srgb,var(--cqs-info) 40%,transparent)}
 .banner-icon{line-height:1.4}
 .banner-icon .codicon{font-size:16px}
 .banner.error .banner-icon{color:var(--vscode-editorError-foreground,#f14c4c)}
-.banner.warning .banner-icon{color:var(--vscode-editorWarning-foreground,#cca700)}
+.banner.warning .banner-icon{color:var(--cqs-warn)}
 .banner.info .banner-icon{color:var(--vscode-editorInfo-foreground,#3794ff)}
 .codicon{vertical-align:text-bottom}
 .new-menu-item .codicon,.side-row .codicon{margin-right:4px}
@@ -1663,23 +1661,23 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .item .status::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
 .item .status.in-sync{color:var(--vscode-descriptionForeground);font-weight:400}
 .item .status.in-sync::before{opacity:0.5}
-.item .status.local-newer{color:var(--vscode-gitDecoration-addedResourceForeground,#81b88b)}
+.item .status.local-newer{color:var(--cqs-ok)}
 /* One colour per word: To sync green, Changed in Canvas yellow, Only in Canvas
    red, In sync grey. A hollow dot marks a guess (the words with "?"). */
-.item .status.not-synced,.item .status.differs{color:var(--vscode-gitDecoration-addedResourceForeground,#81b88b)}
-.item .status.canvas-newer{color:var(--vscode-editorWarning-foreground,#cca700)}
-.item .status.check-canvas{color:var(--vscode-editorWarning-foreground,#cca700);font-weight:400}
+.item .status.not-synced,.item .status.differs{color:var(--cqs-ok)}
+.item .status.canvas-newer{color:var(--cqs-warn)}
+.item .status.check-canvas{color:var(--cqs-warn);font-weight:400}
 .item .status.guess::before,.item .status.excluded::before{background:none;border:1px solid currentColor;width:5px;height:5px}
-.item .status.canvas-only{color:var(--vscode-gitDecoration-deletedResourceForeground,#c74e39)}
+.item .status.canvas-only{color:var(--cqs-bad)}
 .item .status.unknown{color:var(--vscode-descriptionForeground);font-weight:400;font-style:italic}
 .item .updated{font-size:11px;color:var(--vscode-descriptionForeground);text-align:right;white-space:nowrap;padding:0 8px}
 .item .actions{display:flex;gap:4px;padding-right:10px;padding-left:6px;justify-self:end}
 .action-btn{background:none;border:1px solid var(--vscode-button-secondaryBackground, #333);color:var(--vscode-foreground);padding:2px 8px;border-radius:3px;cursor:pointer;font-size:11px;white-space:nowrap;display:inline-flex;align-items:center;gap:3px}
 .action-btn:hover{background:var(--vscode-button-secondaryHoverBackground, #444)}
-.action-btn.import-btn{border-color:#0d6efd;color:#6ea8fe}
-.action-btn.import-btn:hover{background:rgba(13,110,253,0.15)}
-.action-btn.sync-btn{border-color:#198754;color:#75b798}
-.action-btn.sync-btn:hover{background:rgba(25,135,84,0.15)}
+.action-btn.import-btn{border-color:var(--cqs-info);color:var(--cqs-info)}
+.action-btn.import-btn:hover{background:color-mix(in srgb,var(--cqs-info) 15%,transparent)}
+.action-btn.sync-btn{border-color:var(--cqs-ok);color:var(--cqs-ok)}
+.action-btn.sync-btn:hover{background:color-mix(in srgb,var(--cqs-ok) 15%,transparent)}
 .item .action-btn.sync-btn.quiet{visibility:hidden}
 .item.busy .action-btn.sync-btn{visibility:visible}
 .item.busy{opacity:0.7}
@@ -1688,10 +1686,10 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 @keyframes cqs-spin{to{transform:rotate(360deg)}}
 .item:hover .action-btn.sync-btn.quiet,.item .action-btn.sync-btn.quiet:focus{visibility:visible}
 body.has-batch{padding-bottom:64px}
-.action-btn.diff-btn{border-color:#ffc107;color:#ffc107}
-.action-btn.diff-btn:hover{background:rgba(255,193,7,0.15)}
-.action-btn.delete-btn{border-color:#dc3545;color:#ea868f}
-.action-btn.delete-btn:hover{background:rgba(220,53,69,0.15)}
+.action-btn.diff-btn{border-color:var(--cqs-warn);color:var(--cqs-warn)}
+.action-btn.diff-btn:hover{background:color-mix(in srgb,var(--cqs-warn) 15%,transparent)}
+.action-btn.delete-btn{border-color:var(--cqs-danger);color:var(--cqs-danger)}
+.action-btn.delete-btn:hover{background:color-mix(in srgb,var(--cqs-danger) 15%,transparent)}
 .mod-cb{margin-right:2px}
 .unmatched-section{margin-top:24px;border:1px solid var(--vscode-widget-border);border-radius:6px;overflow:hidden}
 .unmatched-section .section-header{background:var(--vscode-sideBar-background);padding:10px 14px;font-weight:600;font-size:14px;color:var(--vscode-descriptionForeground)}
@@ -1706,9 +1704,9 @@ body.has-batch{padding-bottom:64px}
 .filter-chip:hover{background:var(--vscode-list-hoverBackground)}
 .filter-chip.active{border-color:var(--vscode-focusBorder);background:var(--vscode-list-inactiveSelectionBackground,rgba(255,255,255,0.08))}
 .filter-chip .num{font-weight:600;font-size:14px}
-.filter-chip.g-to-sync .num{color:var(--vscode-gitDecoration-addedResourceForeground,#81b88b)}
-.filter-chip.g-changed .num{color:var(--vscode-editorWarning-foreground,#cca700)}
-.filter-chip.g-canvas-only .num{color:var(--vscode-gitDecoration-deletedResourceForeground,#c74e39)}
+.filter-chip.g-to-sync .num{color:var(--cqs-ok)}
+.filter-chip.g-changed .num{color:var(--cqs-warn)}
+.filter-chip.g-canvas-only .num{color:var(--cqs-bad)}
 .filter-chip.g-in-sync .num{color:var(--vscode-descriptionForeground)}
 .filter-clear,.filter-clear-inline{background:none;border:none;color:var(--vscode-textLink-foreground,#3794ff);cursor:pointer;font-size:12px;padding:2px 4px;font-family:inherit}
 .filter-clear:hover,.filter-clear-inline:hover{text-decoration:underline}
@@ -1722,18 +1720,22 @@ body.no-match-shown .no-match{display:block}
 body.filtering .module-items.hidden{display:grid}
 body.filtering .rollup-summary,body.filtering .unlisted,body.filtering .drop-empty,body.filtering .hint{display:none!important}
 .cb-cell{display:flex;align-items:center;justify-content:center}
-.item-cb{cursor:pointer;width:14px;height:14px;accent-color:#0d6efd}
+.item-cb{cursor:pointer;width:14px;height:14px;accent-color:var(--vscode-focusBorder,#007fd4)}
 .module-action-btn{font-size:11px;padding:2px 8px;margin-left:4px}
-.new-btn{border-color:#6c757d;color:var(--vscode-foreground)}
-.new-btn:hover{background:rgba(108,117,125,0.15)}
-.new-menu{position:fixed;z-index:1000;background:var(--vscode-menu-background,var(--vscode-sideBar-background));border:1px solid var(--vscode-widget-border);border-radius:4px;padding:4px 0;min-width:160px;box-shadow:0 4px 12px rgba(0,0,0,0.3)}
+.new-btn{border-color:var(--cqs-muted);color:var(--vscode-foreground)}
+.new-btn:hover{background:color-mix(in srgb,var(--cqs-muted) 15%,transparent)}
+.new-menu{position:fixed;z-index:1000;background:var(--vscode-menu-background,var(--vscode-sideBar-background));border:1px solid var(--vscode-widget-border);border-radius:4px;padding:4px 0;min-width:160px;box-shadow:0 4px 12px var(--cqs-shadow)}
 .new-menu.hidden{display:none}
 .new-menu-item{padding:6px 14px;font-size:12px;cursor:pointer;white-space:nowrap}
 .new-menu-item:hover{background:var(--vscode-list-hoverBackground)}
-.orphan-module{border-color:rgba(13,110,253,0.3)}
+/* High contrast: every edge is the theme's contrast border, and a tint is no
+   help there, so boxes rely on their border alone. */
+body.vscode-high-contrast .module,body.vscode-high-contrast .filter-chip,body.vscode-high-contrast #board-search,body.vscode-high-contrast .header{border-color:var(--vscode-contrastBorder)}
+body.vscode-high-contrast .filter-chip.active{border-color:var(--vscode-contrastActiveBorder,var(--vscode-focusBorder))}
+.orphan-module{border-color:color-mix(in srgb,var(--cqs-info) 30%,transparent)}
 .pub-btn{font-size:10px;padding:2px 6px;min-width:76px;font-weight:600;justify-content:center}
-.pub-btn.pub-on{border-color:#198754;color:#75b798;background:rgba(25,135,84,0.12)}
-.pub-btn.pub-on:hover{background:rgba(25,135,84,0.22)}
+.pub-btn.pub-on{border-color:var(--cqs-ok);color:var(--cqs-ok);background:color-mix(in srgb,var(--cqs-ok) 12%,transparent)}
+.pub-btn.pub-on:hover{background:color-mix(in srgb,var(--cqs-ok) 22%,transparent)}
 .pub-btn.pub-off{border-color:var(--vscode-descriptionForeground);color:var(--vscode-foreground);background:none;font-weight:400}
 .pub-btn.pub-off:hover{background:var(--vscode-list-hoverBackground)}
 .batch-bar{position:fixed;bottom:0;left:0;right:0;background:var(--vscode-sideBar-background);border-top:2px solid var(--vscode-focusBorder);padding:10px 24px;display:flex;align-items:center;gap:12px;z-index:100;font-size:13px}
