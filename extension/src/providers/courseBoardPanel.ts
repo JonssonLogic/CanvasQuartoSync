@@ -1267,7 +1267,7 @@ function renderBody(data: StructureData): string {
     const localDir = mod.local_dir || '';
 
     h += '<div class="module' + (hasCanvas ? '' : ' not-in-canvas') + (inLayout || !hasCanvas ? '' : ' canvas-only-module')
-      + '" data-mi="' + mi + '" data-dir="' + esc(localDir) + '" data-inlayout="' + (dragMod ? '1' : '0') + '">';
+      + '" data-mi="' + mi + '" data-key="' + esc(mod.name) + '" data-dir="' + esc(localDir) + '" data-inlayout="' + (dragMod ? '1' : '0') + '">';
     h += '<div class="module-header"' + (dragMod ? ' draggable="true" title="Drag to reorder modules"' : '') + '>';
     if (dragMod) h += '<span class="drag-handle">&#x2807;</span>';
     const modDelData = esc(JSON.stringify({ target: 'module', module_id: mod.id, local_dir: localDir || (hasCanvas ? modDir : '') }));
@@ -1582,7 +1582,26 @@ ${ROLLUP_CSS}
 <div id="app">${body}</div>
 <script>
 const vscode=acquireVsCodeApi();
-function toggleModule(i){var el=document.getElementById("items-"+i),t=document.getElementById("toggle-"+i);el.classList.toggle("hidden");t.classList.toggle("collapsed")}
+function toggleModule(i){var el=document.getElementById("items-"+i),t=document.getElementById("toggle-"+i);el.classList.toggle("hidden");t.classList.toggle("collapsed");saveView()}
+
+// ── The view survives a refresh ──
+// Every action replaces the page, which used to throw away the scroll
+// position, the collapsed modules and the selection. They are kept in the
+// webview state, which outlives the page. Modules are keyed by name, since
+// their index moves when they are reordered; rows by their delete payload.
+var restoring=false;
+function saveView(){
+  if(restoring)return;
+  var collapsed=[],selected=[];
+  document.querySelectorAll('#modules > .module[data-key]').forEach(function(m){
+    var items=m.querySelector('.module-items');
+    if(items&&items.classList.contains('hidden'))collapsed.push(m.getAttribute('data-key'));
+  });
+  document.querySelectorAll('.item-cb:checked').forEach(function(cb){selected.push(cb.getAttribute('data-delete'))});
+  vscode.setState({scroll:window.scrollY,collapsed:collapsed,selected:selected});
+}
+var scrollTimer=null;
+window.addEventListener('scroll',function(){clearTimeout(scrollTimer);scrollTimer=setTimeout(saveView,150)});
 function openFile(p){vscode.postMessage({type:"openFile",path:p})}
 function refresh(){vscode.postMessage({type:"refresh"})}
 function openUrl(u){vscode.postMessage({type:"openUrl",url:u})}
@@ -1722,6 +1741,7 @@ function onCheckChanged(){
   cbs.forEach(function(cb){if(cb.dataset.kind==='sync')syncCount++;else if(cb.dataset.kind==='import')importCount++;});
   var total=cbs.length;
   document.body.classList.toggle('has-batch',total>0);
+  saveView();
   if(total===0){bar.classList.add('hidden');return;}
   bar.classList.remove('hidden');
   countEl.textContent=total+' selected';
@@ -1761,6 +1781,26 @@ function clearSelection(){
   onCheckChanged();
 }
 ${ROLLUP_SCRIPT}
+(function restoreView(){
+  var st=vscode.getState();
+  if(!st||!document.getElementById('modules'))return;
+  restoring=true;
+  var collapsed=st.collapsed||[],selected=st.selected||[];
+  document.querySelectorAll('#modules > .module[data-key]').forEach(function(m){
+    if(collapsed.indexOf(m.getAttribute('data-key'))<0)return;
+    var mi=m.getAttribute('data-mi');
+    var items=document.getElementById('items-'+mi),t=document.getElementById('toggle-'+mi);
+    if(items)items.classList.add('hidden');
+    if(t)t.classList.add('collapsed');
+  });
+  if(selected.length){
+    document.querySelectorAll('.item-cb').forEach(function(cb){if(selected.indexOf(cb.getAttribute('data-delete'))>=0)cb.checked=true});
+    onCheckChanged();
+  }
+  window.scrollTo(0,st.scroll||0);
+  restoring=false;
+  saveView();
+})();
 </script>
 </body>
 </html>`;
