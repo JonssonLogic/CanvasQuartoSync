@@ -1390,19 +1390,25 @@ function renderBody(data: StructureData): string {
     h += '<div class="module-header"' + (dragMod ? ' draggable="true" title="Drag to reorder modules"' : '') + '>';
     if (dragMod) h += '<span class="drag-handle">&#x2807;</span>';
     const modDelData = esc(JSON.stringify({ target: 'module', module_id: mod.id, local_dir: localDir || (hasCanvas ? modDir : '') }));
-    h += '<input type="checkbox" class="item-cb mod-cb" onclick="event.stopPropagation();onCheckChanged()" data-kind="delete" data-delete="' + modDelData.replace(/"/g, '&quot;') + '" title="Select module for delete"> ';
+    // A selection like the rows' own, not a red delete box: what happens to
+    // the selection is chosen in the bar at the bottom.
+    h += '<input type="checkbox" class="item-cb mod-cb" onclick="event.stopPropagation();onCheckChanged()" data-kind="delete" data-delete="' + modDelData.replace(/"/g, '&quot;') + '" title="Select the module"> ';
     h += '<span class="toggle" id="toggle-' + mi + '" onclick="toggleModule(' + mi + ')">&#9660;</span> ';
     h += '<span onclick="toggleModule(' + mi + ')" style="flex:1;cursor:pointer">' + esc(mod.name) + '</span>';
-    if (hasCanvas && online) {
-      const pubCls = mod.published ? 'published' : 'draft';
-      const pubLbl = mod.published ? 'Published' : 'Draft';
-      const togglePubMod = !mod.published;
-      h += ' <span class="pub-badge ' + pubCls + ' pub-toggle" onclick="event.stopPropagation();doSetPublished({target:\'module\',module_id:' + mod.id + ',published:' + togglePubMod + '})" title="Click to ' + (togglePubMod ? 'publish' : 'unpublish') + '">' + pubLbl + '</span>';
-    } else if (!hasCanvas && online) {
-      h += ' <span class="pub-badge new" title="This folder is a module locally, but Canvas has no module for it yet. Syncing creates it.">Not in Canvas yet</span>';
+    // The module's state is text, like a row's status; publishing is a
+    // button, the same one the rows have.
+    if (!hasCanvas && online) {
+      h += ' <span class="mod-state new" title="This folder is a module locally, but Canvas has no module for it yet. Syncing creates it.">Not in Canvas yet</span>';
     }
     if (hasCanvas && !inLayout && ordered) {
-      h += ' <span class="pub-badge canvas-only" title="Exists only in Canvas. Import its items to bring it into the course folder.">Canvas only</span>';
+      h += ' <span class="mod-state canvas-only" title="Exists only in Canvas. Import its items to bring it into the course folder.">Only in Canvas</span>';
+    }
+    if (hasCanvas && online) {
+      const togglePubMod = !mod.published;
+      h += ' <button class="action-btn pub-btn module-action-btn ' + (mod.published ? 'pub-on' : 'pub-off') + '"'
+        + ' onclick="event.stopPropagation();doSetPublished({target:\'module\',module_id:' + mod.id + ',published:' + togglePubMod + '},this)"'
+        + ' title="' + (mod.published ? 'Published. Click to unpublish the module.' : 'Draft. Click to publish the module.') + '">'
+        + (mod.published ? 'Published' : 'Draft') + '</button>';
     }
 
     // "Import Module" button if there are canvas-only items (exclude local-only)
@@ -1574,9 +1580,11 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .module-header .toggle.collapsed{transform:rotate(-90deg)}
 .module-header .count{font-size:11px;color:var(--vscode-descriptionForeground);font-weight:400;margin-left:auto}
 .module-header .count.needs{color:var(--vscode-foreground)}
-.pub-badge{font-size:10px;padding:1px 6px;border-radius:3px;font-weight:400}
-.pub-badge.published{background:rgba(25,135,84,0.15);color:#198754}
-.pub-badge.draft{background:rgba(108,117,125,0.15);color:#6c757d}
+/* A module's state is read, like a row's status: coloured text with a dot. */
+.mod-state{font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.mod-state::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.mod-state.new{color:var(--vscode-gitDecoration-addedResourceForeground,#81b88b)}
+.mod-state.canvas-only{color:var(--vscode-gitDecoration-deletedResourceForeground,#c74e39)}
 /* Columns: checkbox, icon, title, Canvas link, synced, status, actions.
    The title keeps a real minimum width and takes the rest; the breakpoint at
    the end of this sheet drops the synced time on narrow panels. */
@@ -1613,8 +1621,6 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .banner-msg{font-weight:600}
 .banner-action{color:var(--vscode-descriptionForeground);white-space:pre-line;margin-top:2px}
 .banner-btns{display:flex;gap:6px;flex-wrap:wrap}
-.pub-badge.new{background:rgba(13,110,253,0.15);color:#6ea8fe}
-.pub-badge.canvas-only{background:rgba(220,53,69,0.16);color:#ff6b7a}
 .module.not-in-canvas{border-style:dashed}
 .item .status.excluded{color:var(--vscode-descriptionForeground);font-weight:400;font-style:italic}
 .unlisted{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:6px 14px 8px 52px;font-size:12px;color:var(--vscode-descriptionForeground);border-top:1px dashed var(--vscode-widget-border)}
@@ -1669,7 +1675,7 @@ body.has-batch{padding-bottom:64px}
 .action-btn.diff-btn:hover{background:rgba(255,193,7,0.15)}
 .action-btn.delete-btn{border-color:#dc3545;color:#ea868f}
 .action-btn.delete-btn:hover{background:rgba(220,53,69,0.15)}
-.mod-cb{cursor:pointer;width:14px;height:14px;accent-color:#dc3545;margin-right:2px}
+.mod-cb{margin-right:2px}
 .unmatched-section{margin-top:24px;border:1px solid var(--vscode-widget-border);border-radius:6px;overflow:hidden}
 .unmatched-section .section-header{background:var(--vscode-sideBar-background);padding:10px 14px;font-weight:600;font-size:14px;color:var(--vscode-descriptionForeground)}
 .unmatched-item{padding:5px 14px 5px 20px;font-size:13px;color:var(--vscode-descriptionForeground);cursor:pointer}
@@ -1708,7 +1714,6 @@ body.filtering .rollup-summary,body.filtering .unlisted,body.filtering .drop-emp
 .new-menu-item{padding:6px 14px;font-size:12px;cursor:pointer;white-space:nowrap}
 .new-menu-item:hover{background:var(--vscode-list-hoverBackground)}
 .orphan-module{border-color:rgba(13,110,253,0.3)}
-.pub-toggle{cursor:pointer}.pub-toggle:hover{opacity:0.7}
 .pub-btn{font-size:10px;padding:2px 6px;min-width:76px;font-weight:600;justify-content:center}
 .pub-btn.pub-on{border-color:#198754;color:#75b798;background:rgba(25,135,84,0.12)}
 .pub-btn.pub-on:hover{background:rgba(25,135,84,0.22)}
