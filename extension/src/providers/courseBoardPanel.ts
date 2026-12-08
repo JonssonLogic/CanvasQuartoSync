@@ -1002,17 +1002,57 @@ function syncStatus(item: ModuleItem): { cls: string; text: string; title: strin
  * said "Local newer". The rows' own statuses are the source here.
  */
 function needsSummary(items: ModuleItem[]): string {
-  const cls = items.map(i => i.included === false ? 'excluded' : syncStatus(i).cls);
-  const n = (...c: string[]) => cls.filter(x => c.includes(x)).length;
+  const c = groupCounts(items);
   const parts: string[] = [];
-  const toSync = n('local-newer', 'not-synced', 'differs');
-  if (toSync) parts.push(toSync + ' to sync');
-  if (n('canvas-newer')) parts.push(n('canvas-newer') + ' changed in Canvas');
-  if (n('check-canvas')) parts.push(n('check-canvas') + ' changed in Canvas?');
-  if (n('canvas-only')) parts.push(n('canvas-only') + ' only in Canvas');
-  if (n('unknown')) parts.push(n('unknown') + ' in sync?');
+  for (const g of ['to-sync', 'changed', 'canvas-only'] as const) {
+    if (c[g]) parts.push(c[g] + ' ' + groupLabel(g, c));
+  }
   if (parts.length) return parts.join(' &middot; ');
-  return items.length ? 'All in sync' : 'Empty';
+  if (!items.length) return 'Empty';
+  return c.inSyncGuess ? 'All in sync?' : 'All in sync';
+}
+
+type StatusGroup = 'to-sync' | 'changed' | 'canvas-only' | 'in-sync' | 'excluded';
+
+/** The four words, as groups to count and filter by. */
+function statusGroup(cls: string): StatusGroup {
+  switch (cls) {
+    case 'local-newer': case 'not-synced': case 'differs': return 'to-sync';
+    case 'canvas-newer': case 'check-canvas': return 'changed';
+    case 'canvas-only': return 'canvas-only';
+    case 'excluded': return 'excluded';
+    default: return 'in-sync';
+  }
+}
+
+interface GroupCounts {
+  'to-sync': number; changed: number; 'canvas-only': number; 'in-sync': number;
+  changedGuess: number; inSyncGuess: number;
+}
+
+function groupCounts(items: ModuleItem[]): GroupCounts {
+  const c: GroupCounts = { 'to-sync': 0, changed: 0, 'canvas-only': 0, 'in-sync': 0, changedGuess: 0, inSyncGuess: 0 };
+  for (const i of items) {
+    if (i.included === false) continue;
+    const s = syncStatus(i);
+    const g = statusGroup(s.cls);
+    if (g === 'excluded') continue;
+    c[g]++;
+    const guess = s.text.endsWith('?');
+    if (guess && g === 'changed') c.changedGuess++;
+    if (guess && g === 'in-sync') c.inSyncGuess++;
+  }
+  return c;
+}
+
+/** The group's words; a "?" when every row in it is a guess, as on the rows. */
+function groupLabel(g: 'to-sync' | 'changed' | 'canvas-only' | 'in-sync', c: GroupCounts): string {
+  switch (g) {
+    case 'to-sync': return 'to sync';
+    case 'changed': return 'changed in Canvas' + (c.changedGuess === c.changed ? '?' : '');
+    case 'canvas-only': return 'only in Canvas';
+    case 'in-sync': return 'in sync' + (c.inSyncGuess === c['in-sync'] ? '?' : '');
+  }
 }
 
 /** Button label and what it does, for the actions a problem can offer. */
@@ -1160,7 +1200,10 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
   const deleteVal = esc(JSON.stringify(deleteObj));
   h += '<div class="item' + clickCls + (draggableRow ? ' drag-item' : '') + '"'
     + (draggableRow ? ' draggable="true" data-path="' + safePath + '"' : '')
-    + ' data-kind="' + dataKind + '" data-value="' + dataVal.replace(/"/g, '&quot;') + '">';
+    + ' data-kind="' + dataKind + '" data-value="' + dataVal.replace(/"/g, '&quot;') + '"'
+    // For the filters at the top and the search box.
+    + ' data-group="' + statusGroup(status.cls) + '"'
+    + ' data-search="' + esc((item.title + ' ' + (item.local_path || '')).toLowerCase()) + '">';
   h += '<span class="cb-cell"><input type="checkbox" class="item-cb" onclick="event.stopPropagation();onCheckChanged()" data-kind="' + dataKind + '" data-value="' + dataVal.replace(/"/g, '&quot;') + '" data-delete="' + deleteVal.replace(/"/g, '&quot;') + '"></span>';
   h += '<span class="icon" title="' + esc(typeText) + '">' + icon + '</span>';
   // A rollup target carries its button inside the title cell, at the
@@ -1253,11 +1296,7 @@ function renderBody(data: StructureData): string {
   const online = data.connected !== false;
   const ordered = data.layout?.mode === 'order-files';
   const allItems = data.modules.flatMap(m => m.items).concat(data.root_rows || []);
-  // Compute counts excluding local-only items from canvas totals
   const canvasItems = allItems.filter(i => !i.local_only && !i.offline).length;
-  const syncedItems = allItems.filter(i => i.local_path && !i.local_only && !i.offline).length;
-  const canvasOnly = canvasItems - syncedItems;
-  const notSyncedItems = allItems.filter(i => i.local_only).length;
 
   let h = '';
 
@@ -1304,16 +1343,30 @@ function renderBody(data: StructureData): string {
   }
   for (const p of problems.filter(p => p.level === 'info')) h += renderBanner(p);
 
-  // Stats
+  // What needs doing, in the rows' own words; each number is a filter. The
+  // search box narrows by title and file name. Both live in the page script.
+  h += '<div class="stats">';
   if (online) {
-    h += '<div class="stats">';
-    h += '<div class="stat"><span class="num" style="color:#198754">' + syncedItems + '</span> synced</div>';
-    h += '<div class="stat"><span class="num" style="color:#dc3545">' + canvasOnly + '</span> Canvas-only</div>';
-    if (notSyncedItems > 0) {
-      h += '<div class="stat"><span class="num" style="color:#0d6efd">' + notSyncedItems + '</span> not synced</div>';
+    const c = groupCounts(allItems);
+    const tips: Record<string, string> = {
+      'to-sync': 'Files that are new or changed since the last sync. Show only these.',
+      changed: 'Changed in Canvas since the last sync. Show only these.'
+        + (c.changedGuess ? ' ' + c.changedGuess + ' of them by timestamp only: Check Canvas compares the content.' : ''),
+      'canvas-only': 'In Canvas with no local file. Show only these.',
+      'in-sync': 'Nothing to do. Show only these.'
+        + (c.inSyncGuess ? ' ' + c.inSyncGuess + ' of them could not be compared.' : ''),
+    };
+    for (const g of ['to-sync', 'changed', 'canvas-only', 'in-sync'] as const) {
+      if (!c[g]) continue;
+      h += '<button class="filter-chip g-' + g + '" data-filter="' + g + '" onclick="setFilter(\'' + g + '\')"'
+        + ' title="' + esc(tips[g]) + '"><span class="num">' + c[g] + '</span> ' + groupLabel(g, c) + '</button>';
     }
-    h += '</div>';
   }
+  h += '<button class="filter-clear" onclick="clearFilters()" title="Show every row (Esc)">Show all</button>';
+  h += '<input id="board-search" type="search" placeholder="Search titles and files" oninput="setQuery(this.value)"'
+    + ' onkeydown="if(event.key===\'Escape\'){clearFilters();}">';
+  h += '</div>';
+  h += '<div class="no-match">No rows match. <button class="filter-clear-inline" onclick="clearFilters()">Show all</button></div>';
   if (ordered) {
     h += '<div class="hint">Drag modules by their handle and items by their row to reorder, or into another module to move them. '
       + 'It changes the order files and folders only; the next sync applies it in Canvas.</div>';
@@ -1389,7 +1442,7 @@ function renderBody(data: StructureData): string {
       ? modSynced + ' of ' + modCanvasItems.length + ' Canvas items have a local file'
         + (modLocalOnly.length ? '; ' + modLocalOnly.length + ' local files not in Canvas yet' : '')
       : '';
-    const needs = online && countText !== 'All in sync' && countText !== 'Empty';
+    const needs = online && !countText.startsWith('All in sync') && countText !== 'Empty';
     h += '<span class="count' + (needs ? ' needs' : '')
       + '"' + (countTitle ? ' title="' + esc(countTitle) + '"' : '') + '>' + countText + '</span>';
     h += '</div>';
@@ -1623,9 +1676,28 @@ body.has-batch{padding-bottom:64px}
 .unmatched-item:hover{background:var(--vscode-list-hoverBackground)}
 .loading,.error-msg{padding:40px;text-align:center;font-size:14px}
 .error-msg{color:var(--vscode-errorForeground);white-space:pre-wrap}
-.stats{display:flex;gap:20px;margin-bottom:16px;font-size:13px}
-.stat{display:flex;align-items:center;gap:6px}
-.stat .num{font-weight:600;font-size:18px}
+/* The numbers at the top are filters: chips you click. Their colours are the
+   rows' status colours. */
+.stats{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:16px;font-size:12px}
+.filter-chip{background:none;border:1px solid var(--vscode-widget-border,#444);border-radius:12px;padding:2px 10px;color:var(--vscode-foreground);cursor:pointer;font-size:12px;display:inline-flex;align-items:baseline;gap:5px;font-family:inherit}
+.filter-chip:hover{background:var(--vscode-list-hoverBackground)}
+.filter-chip.active{border-color:var(--vscode-focusBorder);background:var(--vscode-list-inactiveSelectionBackground,rgba(255,255,255,0.08))}
+.filter-chip .num{font-weight:600;font-size:14px}
+.filter-chip.g-to-sync .num{color:var(--vscode-gitDecoration-addedResourceForeground,#81b88b)}
+.filter-chip.g-changed .num{color:var(--vscode-editorWarning-foreground,#cca700)}
+.filter-chip.g-canvas-only .num{color:var(--vscode-gitDecoration-deletedResourceForeground,#c74e39)}
+.filter-chip.g-in-sync .num{color:var(--vscode-descriptionForeground)}
+.filter-clear,.filter-clear-inline{background:none;border:none;color:var(--vscode-textLink-foreground,#3794ff);cursor:pointer;font-size:12px;padding:2px 4px;font-family:inherit}
+.filter-clear:hover,.filter-clear-inline:hover{text-decoration:underline}
+.filter-clear{display:none}
+body.filtering .filter-clear{display:inline}
+#board-search{margin-left:auto;width:220px;max-width:100%;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,var(--vscode-widget-border,#444));border-radius:2px;padding:3px 8px;font-size:12px;font-family:inherit}
+#board-search:focus{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
+.no-match{display:none;padding:24px;text-align:center;color:var(--vscode-descriptionForeground);font-size:13px}
+body.no-match-shown .no-match{display:block}
+.item.filtered-out,.module.filtered-out{display:none}
+body.filtering .module-items.hidden{display:grid}
+body.filtering .rollup-summary,body.filtering .unlisted,body.filtering .drop-empty,body.filtering .hint{display:none!important}
 .cb-cell{display:flex;align-items:center;justify-content:center}
 .item-cb{cursor:pointer;width:14px;height:14px;accent-color:#0d6efd}
 .module-action-btn{font-size:11px;padding:2px 8px;margin-left:4px}
@@ -1690,8 +1762,43 @@ function saveView(){
     if(items&&items.classList.contains('hidden'))collapsed.push(m.getAttribute('data-key'));
   });
   document.querySelectorAll('.item-cb:checked').forEach(function(cb){selected.push(cb.getAttribute('data-delete'))});
-  vscode.setState({scroll:window.scrollY,collapsed:collapsed,selected:selected});
+  vscode.setState({scroll:window.scrollY,collapsed:collapsed,selected:selected,filter:boardFilter,query:boardQuery});
 }
+
+// ── Filters and search ──
+// A filter shows one status group; the search matches every word against
+// the title and the file name. While either is on, collapsed modules open,
+// modules with no match hide, and dragging is off: a drop among hidden rows
+// would land somewhere the teacher cannot see.
+var boardFilter=null,boardQuery='';
+function setFilter(g){boardFilter=(boardFilter===g)?null:g;applyFilter();saveView()}
+function setQuery(q){boardQuery=q;applyFilter();saveView()}
+function clearFilters(){
+  boardFilter=null;boardQuery='';
+  var s=document.getElementById('board-search');if(s)s.value='';
+  applyFilter();saveView();
+}
+function applyFilter(){
+  var words=boardQuery.toLowerCase().split(/\\s+/).filter(Boolean);
+  var on=!!boardFilter||words.length>0;
+  document.body.classList.toggle('filtering',on);
+  document.querySelectorAll('.filter-chip').forEach(function(c){c.classList.toggle('active',c.getAttribute('data-filter')===boardFilter)});
+  var any=false;
+  document.querySelectorAll('.item').forEach(function(r){
+    var hay=r.getAttribute('data-search')||'';
+    var ok=!on||((!boardFilter||r.getAttribute('data-group')===boardFilter)
+      &&words.every(function(w){return hay.indexOf(w)>=0}));
+    r.classList.toggle('filtered-out',!ok);
+    if(ok)any=true;
+  });
+  document.querySelectorAll('.module').forEach(function(m){
+    m.classList.toggle('filtered-out',on&&!m.querySelector('.item:not(.filtered-out)'));
+  });
+  document.body.classList.toggle('no-match-shown',on&&!any);
+}
+document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'&&document.body.classList.contains('filtering'))clearFilters();
+});
 var scrollTimer=null;
 window.addEventListener('scroll',function(){clearTimeout(scrollTimer);scrollTimer=setTimeout(saveView,150)});
 function openFile(p){vscode.postMessage({type:"openFile",path:p})}
@@ -1756,6 +1863,7 @@ function layoutModules(){return Array.prototype.slice.call(document.querySelecto
 document.addEventListener('dragstart',function(e){
   var t=e.target;
   if(!t||!t.closest)return;
+  if(document.body.classList.contains('filtering')){e.preventDefault();return;}
   var row=t.closest('.item.drag-item');
   if(row){
     var c=row.parentElement;
@@ -1893,6 +2001,11 @@ ${ROLLUP_SCRIPT}
   if(!st||!document.getElementById('modules'))return;
   restoring=true;
   var collapsed=st.collapsed||[],selected=st.selected||[];
+  boardFilter=st.filter||null;boardQuery=st.query||'';
+  var sb=document.getElementById('board-search');if(sb)sb.value=boardQuery;
+  // A filter whose group has gone (nothing left to sync) is dropped.
+  if(boardFilter&&!document.querySelector('.filter-chip[data-filter="'+boardFilter+'"]'))boardFilter=null;
+  applyFilter();
   document.querySelectorAll('#modules > .module[data-key]').forEach(function(m){
     if(collapsed.indexOf(m.getAttribute('data-key'))<0)return;
     var mi=m.getAttribute('data-mi');
