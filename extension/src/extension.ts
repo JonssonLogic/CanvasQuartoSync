@@ -17,6 +17,7 @@ import { openOutlookHelp } from './providers/outlookHelpPanel';
 import { openGradeRollupPanel } from './providers/gradeRollupPanel';
 import { showWelcomeIfNeeded } from './providers/welcomePanel';
 import { registerTerminalPath } from './providers/terminalPath';
+import { checkForUpdate, runUpdate } from './commands/updateCheck';
 
 export function activate(context: vscode.ExtensionContext) {
   const version = context.extension.packageJSON?.version ?? 'unknown';
@@ -88,8 +89,17 @@ export function activate(context: vscode.ExtensionContext) {
     ),
     vscode.commands.registerCommand('cqs.inviteToGithub', () =>
       inviteToGithub(context)
-    )
+    ),
+    vscode.commands.registerCommand('cqs.checkForUpdates', () =>
+      checkForUpdate(context, true)
+    ),
+    vscode.commands.registerCommand('cqs.update', () => runUpdate())
   );
+
+  // A new release? Asked once a day, a little after start-up so it does not
+  // compete with opening the course.
+  const updateTimer = setTimeout(() => { void checkForUpdate(context, false); }, 15000);
+  context.subscriptions.push({ dispose: () => clearTimeout(updateTimer) });
 
   // Welcome tab on first activation (if no config.toml)
   // Auto-open the Course Board if this is a course workspace

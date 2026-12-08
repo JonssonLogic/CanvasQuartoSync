@@ -6,6 +6,7 @@ import { getCourseRoot, resolveCourseRoot, setCourseRoot } from '../config/confi
 import { diffFileWithCanvas } from '../commands/diffWithCanvas';
 import { onDidFinishSync, showSyncMenu } from '../commands/syncToCanvas';
 import { setSyncing } from './statusBar';
+import { availableUpdate, onDidChangeUpdate, runUpdate } from '../commands/updateCheck';
 import {
   rollups, rollupKey, loadRollups, handleRollup, subscribeRollups,
   renderRollupCtl, renderRollupSummary, ROLLUP_CSS, ROLLUP_SCRIPT,
@@ -221,6 +222,8 @@ export async function openCourseBoard(context: vscode.ExtensionContext): Promise
       await handleBoardOp(extensionPath, msg.op);
     } else if (msg.type === 'convert') {
       await handleConvert(extensionPath);
+    } else if (msg.type === 'runUpdate') {
+      runUpdate();
     } else if (msg.type === 'dismissHint') {
       await extContext?.globalState.update(HINT_KEY, true);
     }
@@ -230,7 +233,13 @@ export async function openCourseBoard(context: vscode.ExtensionContext): Promise
   const rollupSub = subscribeRollups((m) => { panel.webview.postMessage(m); });
   // After a full sync, from here or the Sync tab, the statuses are stale.
   const syncSub = onDidFinishSync(() => { void refreshPanel(extensionPath); });
-  currentPanel.onDidDispose(() => { currentPanel = undefined; rollupSub.dispose(); syncSub.dispose(); });
+  // An update found while the board is open: its button appears without a
+  // redraw, which would ask Canvas everything again.
+  const updateSub = onDidChangeUpdate(() => {
+    const u = extContext ? availableUpdate(extContext) : undefined;
+    void panel.webview.postMessage({ type: 'updateSlot', html: u ? updateButtonHtml(u.version) : '' });
+  });
+  currentPanel.onDidDispose(() => { currentPanel = undefined; rollupSub.dispose(); syncSub.dispose(); updateSub.dispose(); });
 
   // Show loading, then fetch and render
   currentPanel.webview.html = wrapHtml('<div class="loading">Reading the course and asking Canvas...</div>');
@@ -1097,12 +1106,25 @@ function headerButtons(online: boolean): string {
   const off = online ? '' : ' disabled title="Needs a connection to Canvas"';
   // One primary button: Sync All is what the board is for. The rest are secondary.
   return '<div class="header-btns">'
+    + '<span id="update-slot">' + updateButton() + '</span>'
     + '<button class="refresh-btn secondary" onclick="doCreateModule()"' + (online ? ' title="Create a new module in Canvas and a folder for it"' : off) + '>+ New Module</button>'
     + '<button class="refresh-btn" onclick="doSyncAll()"' + (online ? ' title="Sync the whole course to Canvas: the same menu as Sync All Files in the Sync tab"' : off) + '>Sync All</button>'
     + '<button class="refresh-btn secondary" onclick="checkCanvas()"' + (online ? ' title="Ask Canvas what has changed since the last sync. One request per synced item, so it takes a moment."' : off) + '>Check Canvas</button>'
     + '<button class="refresh-btn secondary" onclick="openConfig()" title="Open config.toml: course id, Canvas address, workflow">Config</button>'
     + '<button class="refresh-btn secondary" onclick="refresh()">Refresh</button>'
     + '</div>';
+}
+
+/** "Update to 0.18.0", while a newer release waits (see updateCheck.ts). */
+function updateButton(): string {
+  const u = extContext ? availableUpdate(extContext) : undefined;
+  return u ? updateButtonHtml(u.version) : '';
+}
+
+function updateButtonHtml(version: string): string {
+  return '<button class="refresh-btn secondary update-btn" onclick="runUpdate()"'
+    + ' title="CanvasQuartoSync ' + esc(version) + ' is out. Runs the update in a terminal; then reload the window.">'
+    + ci('cloud-download') + ' Update to ' + esc(version) + '</button>';
 }
 
 function moduleDirGuess(mod: Module, mi: number, ordered: boolean): string {
@@ -1619,6 +1641,8 @@ body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);backgr
 .hint-close{background:none;border:none;color:var(--vscode-descriptionForeground);cursor:pointer;padding:1px 3px;border-radius:3px;display:inline-flex;flex:none}
 .hint-close:hover{background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,0.1));color:var(--vscode-foreground)}
 .hint-close .codicon{font-size:12px}
+#update-slot{display:contents}
+.refresh-btn.secondary.update-btn{border-color:var(--cqs-ok);color:var(--cqs-ok);display:inline-flex;align-items:center;gap:5px}
 /* Where the keyboard is: the theme's focus border on everything Tab reaches. */
 [data-kbd]:focus,.filter-chip:focus,.action-btn:focus,.refresh-btn:focus,.hint-close:focus,.filter-clear:focus{outline:none}
 [data-kbd]:focus-visible,.filter-chip:focus-visible,.action-btn:focus-visible,.refresh-btn:focus-visible,.hint-close:focus-visible,.filter-clear:focus-visible,.item-cb:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:1px}
@@ -1898,6 +1922,11 @@ document.addEventListener('keydown',function(e){
 var scrollTimer=null;
 window.addEventListener('scroll',function(){clearTimeout(scrollTimer);scrollTimer=setTimeout(saveView,150)});
 function openFile(p){vscode.postMessage({type:"openFile",path:p})}
+function runUpdate(){vscode.postMessage({type:"runUpdate"})}
+window.addEventListener('message',function(e){
+  var m=e.data;
+  if(m&&m.type==='updateSlot'){var s=document.getElementById('update-slot');if(s)s.innerHTML=m.html;}
+});
 function dismissHint(){var h=document.querySelector('.hint');if(h)h.remove();vscode.postMessage({type:"dismissHint"})}
 function refresh(){vscode.postMessage({type:"refresh"})}
 function openUrl(u){vscode.postMessage({type:"openUrl",url:u})}

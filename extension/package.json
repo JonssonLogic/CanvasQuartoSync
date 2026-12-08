@@ -150,6 +150,18 @@
         "title": "Invite Teacher to GitHub",
         "category": "Canvas Quarto Sync",
         "icon": "$(person-add)"
+      },
+      {
+        "command": "cqs.checkForUpdates",
+        "title": "Check for Updates",
+        "category": "Canvas Quarto Sync",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "cqs.update",
+        "title": "Update CanvasQuartoSync",
+        "category": "Canvas Quarto Sync",
+        "icon": "$(cloud-download)"
       }
     ],
     "menus": {
