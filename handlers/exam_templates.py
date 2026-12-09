@@ -2,7 +2,8 @@
 
 The start and receipt pages follow the SEB process the design was worked out
 with: students leave SEB through the receipt page, which opens only after the
-quiz is submitted, and show it to the exam supervisor first.
+quiz is submitted. It shows a control word; the student raises their hand and shows
+it to the exam supervisor, who ticks them off as done, before quitting SEB.
 """
 
 import os
@@ -73,16 +74,19 @@ Du är i Safe Exam Browser. Härifrån når du bara tentan och sidan för inläm
 
 ## 1. Öppna tentan
 
-Vänta tills tentavakten säger att tentan börjar. Öppna sedan [tentan]({quiz}).
-
-Lämna in i quizet och bekräfta när du är klar.
+1. Vänta tills tentavakten säger att tentan börjar. Öppna sedan [tentan]({quiz}).
+2. Frågar Canvas efter en kod: skriv koden som tentavakten ger dig och tryck på
+   *Lämna in*. Den knappen skickar bara koden och öppnar tentan. Den lämnar inte in
+   tentan.
+3. När du är klar: lämna in tentan och bekräfta.
 
 ## 2. Jag har lämnat in
 
 1. Tryck på knappen {_ICON_MD} längst upp till vänster i SEB. Då kommer du tillbaka hit.
 2. Öppna [Jag har lämnat in]({receipt}). Säger Canvas att sidan är låst: vänta en halv
    minut och ladda om sidan.
-3. Bär fram datorn till tentavakten och visa sidan. Du får gå när vakten har sett den.
+3. Sidan visar ett kontrollord. Räck upp handen och visa kontrollordet för tentavakten.
+   Vakten prickar då av på sin lista att du är klar. Du får gå när vakten har sett ordet.
 
 ## Om något krånglar
 
@@ -104,17 +108,20 @@ submitted exam.
 
 ## 1. Open the exam
 
-Wait until the exam supervisor says the exam has started. Then open [the exam]({quiz}).
-
-Submit the quiz and confirm when you are done.
+1. Wait until the exam supervisor says the exam has started. Then open [the exam]({quiz}).
+2. If Canvas asks for a code, type the code the exam supervisor gives you and press
+   *Submit*. That button only sends the code and opens the exam. It does not submit the
+   exam.
+3. When you are done, submit the exam and confirm.
 
 ## 2. I have submitted
 
 1. Press the {_ICON_MD} button at the top left of SEB. That brings you back here.
 2. Open [I have submitted]({receipt}). If Canvas says the page is locked, wait half a
    minute and reload the page.
-3. Take the computer to the exam supervisor and show the page. You may leave once the
-   supervisor has seen it.
+3. The page shows a control word. Raise your hand and show the control word to the exam
+   supervisor, who then ticks you off on their list as done. You may leave once the
+   supervisor has seen the word.
 
 ## If something goes wrong
 
@@ -138,14 +145,16 @@ canvas:
 
 ## Tentan är inlämnad
 
-Bär fram datorn till tentavakten och visa den här sidan. Stäng inte SEB förrän vakten har
-sett sidan.
+Ditt kontrollord:
 
 ::: {_BOX}
 {word}
 :::
 
-När vakten har sett sidan: [Avsluta SEB](seb:quit). SEB frågar om du vill avsluta. Svara
+Räck upp handen och visa kontrollordet för tentavakten. Vakten prickar då av på sin lista
+att du är klar. Stäng inte SEB förrän vakten har sett ordet.
+
+När vakten har sett ordet: [Avsluta SEB](seb:quit). SEB frågar om du vill avsluta. Svara
 *Ja*.
 """
     return f"""---
@@ -161,14 +170,16 @@ canvas:
 
 ## Your exam is submitted
 
-Take the computer to the exam supervisor and show this page. Do not close SEB until the
-supervisor has seen it.
+Your control word:
 
 ::: {_BOX}
 {word}
 :::
 
-Once the supervisor has seen the page: [Quit SEB](seb:quit). SEB asks whether you want to
+Raise your hand and show the control word to the exam supervisor, who then ticks you off on
+their list as done. Do not close SEB until the supervisor has seen the word.
+
+Once the supervisor has seen the word: [Quit SEB](seb:quit). SEB asks whether you want to
 quit. Answer *Yes*.
 """
 
@@ -179,10 +190,12 @@ quit. Answer *Yes*.
 QUIZ_INSTRUCTIONS = {
     'swedish': (f"<p><strong>När du har lämnat in:</strong> tryck på knappen {_ICON_HTML} längst "
                 "upp till vänster i SEB. Då kommer du tillbaka till startsidan. Öppna <em>Jag har "
-                "lämnat in</em> där och visa sidan för tentavakten.</p>"),
+                "lämnat in</em> där. Sidan visar ett kontrollord. Räck upp handen och visa det "
+                "för tentavakten.</p>"),
     'english': (f"<p><strong>When you have submitted:</strong> press the {_ICON_HTML} button at "
                 "the top left of SEB. That takes you back to the start page. Open <em>I have "
-                "submitted</em> there and show the page to the exam supervisor.</p>"),
+                "submitted</em> there. The page shows a control word. Raise your hand and show it to "
+                "the exam supervisor.</p>"),
 }
 
 

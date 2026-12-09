@@ -29,7 +29,9 @@ user guide, "Exam sittings under Safe Exam Browser".
   `cqs exam seb` warns about any redirect the file would block. SEB's "Page blocked"
   message now shows the blocked address instead of `""`.
 - **The way to the receipt page** is in the quiz's instructions and on the start page,
-  naming SEB's home button as students see it, **|◀**.
+  naming SEB's home button as students see it, **|◀**. Both pages tell students to raise
+  their hand and show the control word, and the start page says that the access code's
+  *Submit* (*Lämna in*) button only opens the quiz.
 - **`seb:quit`** on the receipt page becomes the sitting's own quit URL when synced. A
   receipt page left over from an earlier sitting, or from the dry run, cannot close a
   later sitting's SEB.

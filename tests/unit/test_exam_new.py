@@ -84,6 +84,19 @@ class TestNew:
         assert any(line.strip().startswith("instructions:") and line.rstrip().endswith("</p>")
                    for line in text.splitlines())
 
+    def test_the_pages_explain_the_code_button_and_the_control_word(self, course, monkeypatch):
+        """The second trial: the access code's button says 'Lämna in', which students
+        can read as submitting the exam; and students raise their hand and show the
+        control word, which the supervisor ticks off, instead of carrying the computer."""
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        d = course / "Tentamen 2027-01-15"
+        start = (d / "seb_start.qmd").read_text(encoding="utf-8")
+        assert "*Lämna in*" in start and "lämnar inte in" in start
+        receipt = (d / "kvitto.qmd").read_text(encoding="utf-8")
+        for page in (start, receipt):
+            assert "kontrollord" in page and "Räck upp handen" in page and "Bär fram" not in page
+        assert "kontrollord" in _quiz(course, d.name).metadata["canvas"]["instructions"]
+
     def test_the_icon_in_the_instructions_gets_its_canvas_address(self, course, monkeypatch):
         """The sync sends the instructions through process_content, which uploads the icon."""
         from handlers import content_utils

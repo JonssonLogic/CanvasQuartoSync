@@ -453,9 +453,12 @@ exam:
     `_module.yml` above, and lists the folder last in `_modules.yml`. Local only. The quiz
     gets its dates, writing time (`time_limit`, in seconds), one attempt, restricted
     results and `must_submit`, but no questions. The receipt page gets a random control
-    word for the exam supervisor's list. The quiz's `instructions` tell students how to
+    word for the exam supervisor's list: students raise their hand and show it, and the
+    supervisor ticks them off as done. The quiz's `instructions` tell students how to
     reach the receipt page once they have submitted: SEB's home button, drawn as **|◀** at
-    the top left, takes them back to the start page, which links it. `--start`/`--end` set
+    the top left, takes them back to the start page, which links it. The start page also
+    warns that the button under an access code says *Submit* (*Lämna in*) but only opens
+    the quiz. `--start`/`--end` set
     the times; `--kind re-exam` or `dry-run` (worth 0 points); `--from "Tentamen"` copies an
     earlier sitting's quiz settings, and `--with-questions` its questions too.
 2.  **Write the questions**, then `cqs check`.
