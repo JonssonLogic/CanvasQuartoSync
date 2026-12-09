@@ -500,7 +500,7 @@ def _seb_uploaded(root, sitting, sync_map):
 
 
 def cmd_open(args):
-    from handlers.content_utils import write_published
+    from handlers.module_structure import write_published_synced
     root = os.path.abspath(args.content_path)
     _, course_id = _course_setup(root)
     sitting = _open_sitting(root, args.sitting)
@@ -541,8 +541,10 @@ def cmd_open(args):
         if not getattr(item, 'published', False):
             item.edit(module_item={'published': True})
             done.append(f'"{item.title}"')
+    # Canvas already has these published, so a file that was in sync stays in sync:
+    # otherwise the next sync, perhaps during the exam, would send all three again.
     for name in (sitting.start_page, sitting.quiz, sitting.receipt_page):
-        why = write_published(sitting.file(name), True)
+        why = write_published_synced(root, sitting.rel(name), True)
         if why:
             print(f"Warning: {sitting.rel(name)} still says unpublished: {why}")
     print(f'Published {", ".join(done)}.' if done else f'"{sitting.dir}" was published already.')

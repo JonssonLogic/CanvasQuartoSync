@@ -111,6 +111,23 @@ class TestOpen:
         out = capsys.readouterr().out
         assert "Detect multiple sessions" in out and "cannot download" not in out
 
+    def test_files_in_sync_stay_in_sync(self, setup, monkeypatch):
+        """Canvas has the items published already, so writing published: true must not
+        make the files "Local newer": the next sync, perhaps during the exam, would send
+        the start page, the quiz and the receipt page again."""
+        from handlers.module_structure import _current_fingerprint, _local_changed
+        root, d, _ = setup
+        names = ("seb_start.qmd", "tentaquiz.qmd", "kvitto.qmd")
+        sync_map = load_sync_map(str(root))
+        for name in names:
+            sync_map[f"{SITTING}/{name}"]["source_hash"] = _current_fingerprint(str(d / name), str(root))
+        save_sync_map(str(root), sync_map)
+        assert _run(monkeypatch, root, "open") == 0
+        sync_map = load_sync_map(str(root))
+        for name in names:
+            assert _published(d / name) is True
+            assert _local_changed(str(root), f"{SITTING}/{name}", sync_map[f"{SITTING}/{name}"]) is False
+
     def test_open_twice(self, setup, monkeypatch, capsys):
         root, _, _ = setup
         _run(monkeypatch, root, "open")

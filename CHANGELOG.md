@@ -3,6 +3,68 @@
 What changed in each release, for the people using it. Earlier releases are described
 on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/releases).
 
+## Unreleased
+
+### Exam sittings under Safe Exam Browser (#66, #68)
+
+An exam taken in Safe Exam Browser (SEB) is now one module folder, a **sitting**: a start
+page, the quiz, and a receipt page that stays locked until the quiz is submitted. See the
+user guide, "Exam sittings under Safe Exam Browser".
+
+- **`cqs exam new "Tentamen" --date 2027-01-15`** writes the folder ready for its
+  questions: the three files in order, sequential order, `must_submit` on the quiz, one
+  attempt, the dates and writing time, restricted results, a control word for the exam
+  supervisor, and an `exam:` block in `_module.yml`. `--from` copies an earlier sitting's
+  settings, and `--with-questions` its questions. Defaults come from a new `[exam]` table
+  in `config.toml`. Local only.
+- **`cqs exam seb`** writes the sitting's `.seb` file after its first sync. SEB lets
+  through the institution's login (`[seb] login_hosts`), this sitting's start and receipt
+  pages and its quiz, and nothing else, not even an earlier sitting's pages. The filter
+  is printed with a self-test. Only the quit password's hash goes into the file.
+  It also puts a box with the download link on the course's front page (or `[exam]
+  link_page`); the next sync uploads the file.
+- **Canvas's own login is let through by itself:** `/login*` and `/SAML2/*` on Canvas's
+  host, and the institution's own address for Canvas when Canvas sends its login there
+  first (`canvas.ju.se` for `ju.instructure.com`), found by following the login redirects.
+  `cqs exam seb` warns about any redirect the file would block. SEB's "Page blocked"
+  message now shows the blocked address instead of `""`.
+- **The way to the receipt page** is in the quiz's instructions and on the start page,
+  naming SEB's home button as students see it, **|◀**. Both pages tell students to raise
+  their hand and show the control word, and the start page says that the access code's
+  *Submit* (*Lämna in*) button only opens the quiz.
+- **`seb:quit`** on the receipt page becomes the sitting's own quit URL when synced. A
+  receipt page left over from an earlier sitting, or from the dry run, cannot close a
+  later sitting's SEB.
+- **`cqs exam open`** publishes the sitting on exam day. It refuses while students cannot
+  download the `.seb` file: not written, linked from no page, or not uploaded as it is now.
+  The files it marks published stay "In sync", so the next sync does not send them again.
+  **`cqs exam close`**, afterwards, deletes its module and pages in Canvas and keeps the
+  quiz, with every attempt and grade, outside any module. It takes the download box off
+  its page; a sync then removes the link and the file from Canvas. The quiz stays
+  sync-managed, so results are released with a sync. `--dry-run` shows what it would do. It ends by reminding the teacher to check
+  every attempt's log first: Canvas does not check that the quiz was taken in SEB, and
+  the log's browser per session is how an attempt outside SEB is found.
+- **`cqs check`** checks every sitting: its order, the quiz's settings, `seb:quit` on the
+  receipt page only, and that the `.seb` file lets the current quiz through. It warns
+  about links to a closed sitting's `.seb`.
+- The SEB URL-filter test is a port of SEB's own code and is under the MPL-2.0, noted in
+  `LICENSE`.
+
+### Fixes
+
+- **True/false questions in New Quizzes get the right answer.** Every true/false question
+  reached Canvas with *False* as the correct answer, whatever the file said, in `.qmd` and
+  `.json` quizzes alike. The answers are rendered before upload, and the rendered answer
+  lost the text the value was read from. Swedish answers count too: *Sant* and *Rätt* are
+  true, *Falskt* and *Fel* false. An answer that is neither is logged. Resync quizzes with
+  true/false questions to correct them in Canvas.
+- **Files with mixed line endings are edited in place.** Text appended on Windows ends
+  its lines in CRLF, even when the file was written with LF. In such a file the Course
+  Board's publish toggle wrote a second frontmatter in front of the first instead of
+  changing the value, and the sync then read the wrong one. Every edit that changes one
+  line of a file (the publish state, a `_modules.yml` line, `cqs exam open` and `close`)
+  now handles both endings, and writes the file back with the ending of its first line.
+
 ## 0.18.0 - 2026-12-08
 
 ### A calmer Course Board
@@ -48,50 +110,6 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
   "Local newer" and the next sync re-sent content Canvas already had. The record now
   follows the write when the file was in sync before it. A file with other edits not
   yet synced stays "Local newer".
-
-### Exam sittings under Safe Exam Browser (#66, #68)
-
-An exam taken in Safe Exam Browser (SEB) is now one module folder, a **sitting**: a start
-page, the quiz, and a receipt page that stays locked until the quiz is submitted. See the
-user guide, "Exam sittings under Safe Exam Browser".
-
-- **`cqs exam new "Tentamen" --date 2027-01-15`** writes the folder ready for its
-  questions: the three files in order, sequential order, `must_submit` on the quiz, one
-  attempt, the dates and writing time, restricted results, a control word for the exam
-  supervisor, and an `exam:` block in `_module.yml`. `--from` copies an earlier sitting's
-  settings, and `--with-questions` its questions. Defaults come from a new `[exam]` table
-  in `config.toml`. Local only.
-- **`cqs exam seb`** writes the sitting's `.seb` file after its first sync. SEB lets
-  through the institution's login (`[seb] login_hosts`), this sitting's start and receipt
-  pages and its quiz, and nothing else, not even an earlier sitting's pages. The filter
-  is printed with a self-test. Only the quit password's hash goes into the file.
-  It also puts a box with the download link on the course's front page (or `[exam]
-  link_page`); the next sync uploads the file.
-- **Canvas's own login is let through by itself:** `/login*` and `/SAML2/*` on Canvas's
-  host, and the institution's own address for Canvas when Canvas sends its login there
-  first (`canvas.ju.se` for `ju.instructure.com`), found by following the login redirects.
-  `cqs exam seb` warns about any redirect the file would block. SEB's "Page blocked"
-  message now shows the blocked address instead of `""`.
-- **The way to the receipt page** is in the quiz's instructions and on the start page,
-  naming SEB's home button as students see it, **|◀**. Both pages tell students to raise
-  their hand and show the control word, and the start page says that the access code's
-  *Submit* (*Lämna in*) button only opens the quiz.
-- **`seb:quit`** on the receipt page becomes the sitting's own quit URL when synced. A
-  receipt page left over from an earlier sitting, or from the dry run, cannot close a
-  later sitting's SEB.
-- **`cqs exam open`** publishes the sitting on exam day. It refuses while students cannot
-  download the `.seb` file: not written, linked from no page, or not uploaded as it is now.
-  **`cqs exam close`**, afterwards, deletes its module and pages in Canvas and keeps the
-  quiz, with every attempt and grade, outside any module. It takes the download box off
-  its page; a sync then removes the link and the file from Canvas. The quiz stays
-  sync-managed, so results are released with a sync. `--dry-run` shows what it would do. It ends by reminding the teacher to check
-  every attempt's log first: Canvas does not check that the quiz was taken in SEB, and
-  the log's browser per session is how an attempt outside SEB is found.
-- **`cqs check`** checks every sitting: its order, the quiz's settings, `seb:quit` on the
-  receipt page only, and that the `.seb` file lets the current quiz through. It warns
-  about links to a closed sitting's `.seb`.
-- The SEB URL-filter test is a port of SEB's own code and is under the MPL-2.0, noted in
-  `LICENSE`.
 
 ### Files outside modules on the Course Board (#60)
 
@@ -199,21 +217,6 @@ Quiz that uses them with `--force` to fix it in Canvas:
 - **Superscript and subscript import as `x^2^` and `H~2~O`**; they used to come out as
   the literal text `^{2}` and `~{2}`.
 - Fix: `<s>`, `<b>` and `<i>` no longer match the start of `<span>`, `<br>` or `<img>`.
-
-### Fixes
-
-- **True/false questions in New Quizzes get the right answer.** Every true/false question
-  reached Canvas with *False* as the correct answer, whatever the file said, in `.qmd` and
-  `.json` quizzes alike. The answers are rendered before upload, and the rendered answer
-  lost the text the value was read from. Swedish answers count too: *Sant* and *Rätt* are
-  true, *Falskt* and *Fel* false. An answer that is neither is logged. Resync quizzes with
-  true/false questions to correct them in Canvas.
-- **Files with mixed line endings are edited in place.** Text appended on Windows ends
-  its lines in CRLF, even when the file was written with LF. In such a file the Course
-  Board's publish toggle wrote a second frontmatter in front of the first instead of
-  changing the value, and the sync then read the wrong one. Every edit that changes one
-  line of a file (the publish state, a `_modules.yml` line, `cqs exam open` and `close`)
-  now handles both endings, and writes the file back with the ending of its first line.
 
 ## 0.17.0 - 2026-11-06
 
