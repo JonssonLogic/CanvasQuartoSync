@@ -458,34 +458,52 @@ export function renderRollupSummary(st: RollupState, ctx: 'row' | 'card'): strin
 // Both panels include these. Each panel's own script must define
 // `vscode` (acquireVsCodeApi) and `openFile(path)`.
 
-export const ROLLUP_CSS = `
+/**
+ * The colours of the panels, taken from the theme. Every colour on a panel
+ * comes from here, so a light or high-contrast theme recolours all of it.
+ * The fallbacks are VS Code's dark defaults, for a theme that leaves a key out.
+ * Tints are color-mix() of these, never a fixed rgba.
+ */
+export const THEME_CSS = `
+:root{
+--cqs-ok:var(--vscode-gitDecoration-addedResourceForeground,#81b88b);
+--cqs-warn:var(--vscode-editorWarning-foreground,#cca700);
+--cqs-bad:var(--vscode-gitDecoration-deletedResourceForeground,#c74e39);
+--cqs-danger:var(--vscode-errorForeground,#f48771);
+--cqs-info:var(--vscode-textLink-foreground,#3794ff);
+--cqs-muted:var(--vscode-descriptionForeground,#9d9d9d);
+--cqs-shadow:var(--vscode-widget-shadow,rgba(0,0,0,0.36));
+}
+`;
+
+export const ROLLUP_CSS = THEME_CSS + `
 .rollup-ctl{flex:none}
 .rollup-split{display:inline-flex;position:relative}
 .ru-btn{background:none;border:1px solid var(--vscode-button-secondaryBackground,#333);color:var(--vscode-foreground);border-radius:3px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:3px;font-size:10px;padding:1px 6px}
 .ru-btn:hover{background:var(--vscode-button-secondaryHoverBackground,#444)}
 .rollup-main{border-radius:3px 0 0 3px}
 .rollup-caret{border-radius:0 3px 3px 0;border-left:none;padding:1px 4px}
-.ru-btn.ok{border-color:#198754;color:#75b798}
-.ru-btn.ok:hover{background:rgba(25,135,84,0.15)}
-.ru-btn.warn{border-color:#ffc107;color:#ffc107}
-.ru-btn.warn:hover{background:rgba(255,193,7,0.15)}
+.ru-btn.ok{border-color:var(--cqs-ok);color:var(--cqs-ok)}
+.ru-btn.ok:hover{background:color-mix(in srgb,var(--cqs-ok) 15%,transparent)}
+.ru-btn.warn{border-color:var(--cqs-warn);color:var(--cqs-warn)}
+.ru-btn.warn:hover{background:color-mix(in srgb,var(--cqs-warn) 15%,transparent)}
 .ru-btn:disabled{opacity:0.6;cursor:progress}
-.ru-menu{position:fixed;z-index:1000;background:var(--vscode-menu-background,var(--vscode-sideBar-background));border:1px solid var(--vscode-widget-border);border-radius:4px;padding:4px 0;min-width:230px;box-shadow:0 4px 12px rgba(0,0,0,0.3);font-weight:400}
+.ru-menu{position:fixed;z-index:1000;background:var(--vscode-menu-background,var(--vscode-sideBar-background));border:1px solid var(--vscode-widget-border);border-radius:4px;padding:4px 0;min-width:230px;box-shadow:0 4px 12px var(--cqs-shadow);font-weight:400}
 .ru-menu.hidden{display:none}
 .ru-menu-item{padding:6px 14px;font-size:12px;cursor:pointer;white-space:nowrap}
 .ru-menu-item:hover{background:var(--vscode-list-hoverBackground)}
 .ru-menu-item .hint{display:block;font-size:10px;color:var(--vscode-descriptionForeground)}
-.ru-menu-item.danger{color:#ea868f}
+.ru-menu-item.danger{color:var(--cqs-danger)}
 .ru-menu-sep{height:1px;background:var(--vscode-widget-border);margin:4px 0}
 .rollup-summary:empty{display:none}
 .ru-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:1px 0}
 .ru-dim{color:var(--vscode-descriptionForeground)}
-.ru-warn{color:#ffc107}
+.ru-warn{color:var(--cqs-warn)}
 .ru-err{color:var(--vscode-errorForeground);white-space:pre-wrap}
 .ru-link{cursor:pointer;text-decoration:underline;text-decoration-style:dotted}
 .ru-link:hover{color:var(--vscode-textLink-foreground)}
-.ru-mark{margin-left:8px;border-color:#198754;color:#75b798;font-size:11px;padding:2px 8px}
-.ru-mark:hover{background:rgba(25,135,84,0.15)}
+.ru-mark{margin-left:8px;border-color:var(--cqs-ok);color:var(--cqs-ok);font-size:11px;padding:2px 8px}
+.ru-mark:hover{background:color-mix(in srgb,var(--cqs-ok) 15%,transparent)}
 .ru-close{background:none;border:none;color:var(--vscode-descriptionForeground);cursor:pointer;font-size:14px;line-height:1;margin-left:auto;padding:0 4px}
 .ru-close:hover{color:var(--vscode-foreground)}
 .ru-reqs{border-collapse:collapse;margin:4px 0;font-size:12px}

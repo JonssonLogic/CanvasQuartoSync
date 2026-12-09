@@ -132,6 +132,33 @@ def _local_changed(content_root, rel_path, entry):
         return None
 
 
+def write_published_synced(content_root, rel_path, published, keys=('canvas', 'published')):
+    """``write_published``, keeping the sync record in step with it.
+
+    A publish toggle sets the state in Canvas and then writes it into the file.
+    The fingerprint covers the whole file, so the written value alone made the
+    file differ from its sync record: the board showed "Local newer" and the
+    next sync re-rendered and re-sent content Canvas already had. When the file
+    was in sync before the write, Canvas and the file still agree after it, so
+    the record takes the new fingerprint. A file with edits not yet synced keeps
+    its old record and stays "Local newer".
+
+    Returns None on success, or why the file was left alone.
+    """
+    abs_path = os.path.join(content_root, rel_path.replace('/', os.sep))
+    sync_map = load_sync_map(content_root)
+    entry = sync_map.get(rel_path)
+    was_in_sync = _local_changed(content_root, rel_path, entry) is False
+    why = write_published(abs_path, published, keys)
+    if why is None and was_in_sync:
+        try:
+            entry['source_hash'] = _current_fingerprint(abs_path, content_root)
+        except OSError:
+            return None
+        save_sync_map(content_root, sync_map)
+    return why
+
+
 def _title_of(abs_path):
     """The frontmatter title of a .qmd/.md file, or ''."""
     if not abs_path.endswith(('.qmd', '.md')):
@@ -620,6 +647,15 @@ def fetch_module_structure(course, content_root: str,
                 row['canvas_drift'] = bool(differences)
                 if differences:
                     row['drift_detail'] = '; '.join(differences)
+        elif item_type in MODULE_ONLY_TYPES and local_path and row['local_changed'] is None:
+            # No sync record (an imported link, or one synced before #46), so
+            # there is no last sync to say which side moved. The comparison
+            # itself needs none: Canvas and the file either agree or not.
+            differences = module_only_drift(item, os.path.join(content_root, local_path.replace('/', os.sep)))
+            if differences is not None:
+                row['matches_file'] = not differences
+                if differences:
+                    row['drift_detail'] = '; '.join(differences)
         return row
 
     def _module_rows(module, items, lm):
@@ -755,7 +791,7 @@ def pull_published(structure: dict, content_root: str) -> list:
             want = bool(row.get('published'))
             if current is None or current == want:
                 continue
-            if write_published(abs_path, want, keys) is None:
+            if write_published_synced(content_root, rel, want, keys) is None:
                 changed.append(rel)
     return changed
 

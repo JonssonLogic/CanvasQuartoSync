@@ -1222,11 +1222,12 @@ canvas:
 ## 4. Calendar Synchronization
 
 *   **File**: `schedule.yaml` in the content root.
-*   **Command**: Must run with `--sync-calendar` to update.
+*   **Command**: Click **Publish Calendar to Canvas** in VS Code, or run `cqs sync --only schedule.yaml`. To include the calendar in a full sync, add `--sync-calendar`.
 *   **Logic**: 
     *   **Single Events**: Created as-is.
     *   **Series**: Defined with `days: ["Mon", "Thu"]`. Expanded into individual events.
-*   **Manual Changes**: Syncing without the flag preserves manual changes in Canvas.
+*   **Changes**: An event the sync created is replaced when it changes in `schedule.yaml`, and deleted when it is removed there. If someone changes its title, time or place in Canvas, the next calendar sync restores it.
+*   **Other events**: Events added in Canvas are left alone, and so are events synced before the tool kept track of them. Delete those by hand in Canvas.
 
 **Example `schedule.yaml`**:
 ```yaml
@@ -1248,6 +1249,10 @@ events:
 
 The same `schedule.yaml` can be published as a calendar that Outlook, Google Calendar or
 Apple Calendar subscribes to. Canvas is not involved.
+
+In VS Code, click **Publish Calendar to Outlook** under *Sync* in the sidebar. It publishes the
+calendar and opens the subscription in Outlook. The manual steps are under *Documentation >
+Calendar in Outlook*. In a terminal:
 
 ```
 cqs ics              # write <course_code>.ics next to config.toml; nothing leaves the computer
@@ -1334,7 +1339,9 @@ The Course Board is the extension's main view, and opens by itself when a course
 does. It shows every module and item in the order a sync will produce, next to what
 Canvas holds:
 
-*   **Status per item**: in sync, local or Canvas newer, never synced, Canvas only.
+*   **Status per item**, in four words: To sync, Changed in Canvas, Only in Canvas,
+    In sync. A question mark (and a hollow dot) means a guess from timestamps; the
+    tooltip says why.
 *   **Drag to reorder** modules (by the handle) and items (by the row), or drag an item
     into another module. It rewrites `_modules.yml`, `_order.yml` and, for a move, the
     file's folder and the links to it. Nothing reaches Canvas until you sync.

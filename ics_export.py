@@ -93,7 +93,7 @@ def occurrences(events):
             yield _parse_day(ev.get('date'), f"{title}: date"), ev
 
 
-def _times(ev):
+def event_times(ev):
     text = str(ev.get('time') or DEFAULT_TIME)
     m = TIME_RE.match(text)
     if not m:
@@ -153,9 +153,9 @@ def build_ics(events, name, tz, tz_name='', course_key='course', now=None):
     ]
     if tz_name:
         lines.append(f'X-WR-TIMEZONE:{tz_name}')
-    for date, ev in sorted(occurrences(events), key=lambda o: (o[0], _times(o[1])[0])):
+    for date, ev in sorted(occurrences(events), key=lambda o: (o[0], event_times(o[1])[0])):
         title = ev.get('title') or 'Untitled Event'
-        start, end = _times(ev)
+        start, end = event_times(ev)
         try:
             dtstart, dtend = _utc(date, start, tz), _utc(date, end, tz)
         except DateError as e:

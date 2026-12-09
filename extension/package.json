@@ -2,7 +2,7 @@
   "name": "canvasquartosync",
   "displayName": "Canvas Quarto Sync",
   "description": "Write courses in Quarto, preview live, sync to Canvas in one click.",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "publisher": "KalleMirza",
   "license": "MIT",
   "repository": {
@@ -43,6 +43,10 @@
         {
           "id": "cqs.toolActions",
           "name": "Tools"
+        },
+        {
+          "id": "cqs.docActions",
+          "name": "Documentation"
         }
       ]
     },
@@ -112,6 +116,24 @@
         "icon": "$(calendar)"
       },
       {
+        "command": "cqs.publishCalendarToCanvas",
+        "title": "Publish Calendar to Canvas",
+        "category": "Canvas Quarto Sync",
+        "icon": "$(calendar)"
+      },
+      {
+        "command": "cqs.publishCalendar",
+        "title": "Publish Calendar to Outlook",
+        "category": "Canvas Quarto Sync",
+        "icon": "$(calendar)"
+      },
+      {
+        "command": "cqs.openOutlookHelp",
+        "title": "Help: Calendar in Outlook",
+        "category": "Canvas Quarto Sync",
+        "icon": "$(book)"
+      },
+      {
         "command": "cqs.showGradeRollup",
         "title": "Grade Rollup",
         "category": "Canvas Quarto Sync",
@@ -128,6 +150,18 @@
         "title": "Invite Teacher to GitHub",
         "category": "Canvas Quarto Sync",
         "icon": "$(person-add)"
+      },
+      {
+        "command": "cqs.checkForUpdates",
+        "title": "Check for Updates",
+        "category": "Canvas Quarto Sync",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "cqs.update",
+        "title": "Update CanvasQuartoSync",
+        "category": "Canvas Quarto Sync",
+        "icon": "$(cloud-download)"
       }
     ],
     "menus": {
@@ -261,6 +295,7 @@
     "@types/react-dom": "^18.3.0",
     "@types/vscode": "^1.85.0",
     "@vitejs/plugin-react": "^4.3.0",
+    "@vscode/codicons": "^0.0.46-24",
     "concurrently": "^8.2.0",
     "esbuild": "^0.21.0",
     "katex": "^0.16.0",

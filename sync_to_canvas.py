@@ -11,10 +11,10 @@ from handlers.log import logger, setup_logging
 from handlers.calendar_handler import CalendarHandler
 from handlers.subheader_handler import SubHeaderHandler
 from handlers.external_link_handler import ExternalLinkHandler
-from handlers.content_utils import canvas_file_name, record_file, upload_file, prune_orphaned_assets, FOLDER_FILES, parse_module_name, is_valid_name, verify_sync_map_course, load_sync_map, save_sync_map, set_sync_identity, write_published, rekey_all_sync_maps, get_sync_map_path
+from handlers.content_utils import canvas_file_name, record_file, upload_file, prune_orphaned_assets, FOLDER_FILES, parse_module_name, is_valid_name, verify_sync_map_course, load_sync_map, save_sync_map, set_sync_identity, rekey_all_sync_maps, get_sync_map_path
 from handlers.single_sync import build_handlers, find_or_create_module, arrange_modules, remove_stale_placements, sync_single_file
 from handlers.course_layout import load_layout, is_ordered, free_name, append_item, add_module, remove_module, remove_item, reconcile_orders
-from handlers.module_structure import fetch_module_structure, pull_published
+from handlers.module_structure import fetch_module_structure, pull_published, write_published_synced
 from handlers.module_settings import ModuleRequirements
 from handlers import __version__, full_version
 from handlers.config import get_api_credentials, get_course_id, load_config, course_id_error
@@ -185,7 +185,7 @@ def _set_published(course, pub_json: str, content_root: str = '') -> dict:
                 keys = ('canvas', 'published')
                 if getattr(item, 'type', '') == 'File' and abs_path.lower().endswith('.qmd'):
                     keys = ('canvas', 'pdf', 'published')
-                why = write_published(abs_path, published, keys)
+                why = write_published_synced(content_root, local_path, published, keys)
                 if why:
                     message += f', but {local_path} was not updated: {why}'
                 else:
@@ -202,8 +202,7 @@ def _set_published(course, pub_json: str, content_root: str = '') -> dict:
             message = f'{kind.replace("_", " ").capitalize()} {state}'
             local_path = data.get('local_path')
             if local_path and content_root:
-                abs_path = os.path.join(content_root, local_path.replace('/', os.sep))
-                why = write_published(abs_path, published, ('canvas', 'published'))
+                why = write_published_synced(content_root, local_path, published)
                 message += (f', but {local_path} was not updated: {why}' if why
                             else f' and written to {local_path}')
             return {'success': True, 'message': message}
@@ -571,7 +570,7 @@ def main():
     parser.add_argument("--show-diff", action="store_true", help="Show full diff when using --check-drift.")
     parser.add_argument("--json", action="store_true", help="With --check-drift, print the result as JSON on stdout instead of a human report.")
     parser.add_argument("--exit-code", action="store_true", help="With --check-drift, exit 2 when drift is found. Without it the check reports and exits 0, as git diff does.")
-    parser.add_argument("--only", help="Sync only a specific file (relative path from content dir, e.g. '01_Intro/02_Welcome.qmd').")
+    parser.add_argument("--only", help="Sync only a specific file (relative path from content dir, e.g. '01_Intro/02_Welcome.qmd'). 'schedule.yaml' syncs only the calendar.")
     parser.add_argument("--module-structure", action="store_true", help="Print the Canvas module structure as JSON, reconciled with local files. Reads only, syncs nothing.")
     parser.add_argument("--with-drift", action="store_true", help="With --module-structure: also report whether Canvas has been edited since the last sync. Costs one request per synced item.")
     parser.add_argument("--import-item", help="Import a single Canvas item as JSON: {\"module_dir\":...,\"item_type\":...,\"content_id\":...,\"page_url\":...,\"title\":...,\"published\":...,\"indent\":...,\"external_url\":...}")
@@ -823,8 +822,28 @@ def _renamed_to(content_root, old_path, order_changes):
     return None
 
 
+def _sync_calendar(course, canvas, content_root):
+    """Make the Canvas calendar match schedule.yaml. Returns True if it does."""
+    logger.info("[bold cyan]Starting calendar sync...[/bold cyan]")
+    schedule_path = os.path.join(content_root, "schedule.yaml")
+    try:
+        return CalendarHandler().sync(schedule_path, course, canvas_obj=canvas, content_root=content_root)
+    except FileNotFoundError:
+        logger.warning("No schedule.yaml found at %s", schedule_path)
+    except Exception as e:
+        logger.error("Calendar sync failed: %s", e)
+    return False
+
+
 def _sync_content(args, course, canvas, content_root):
     """Sync one file (--only) or the whole course. Returns the exit code."""
+    # The calendar alone. It is not module content, so nothing below applies.
+    if args.only and os.path.normpath(args.only) == 'schedule.yaml':
+        if not _sync_calendar(course, canvas, content_root):
+            return 1
+        logger.info("[bold green]The calendar in Canvas is up to date.[/bold green]")
+        return 0
+
     handlers = build_handlers()
 
     # The order files follow the folders first, for --only as well: the Course
@@ -856,15 +875,7 @@ def _sync_content(args, course, canvas, content_root):
 
     # Calendar Sync (Opt-in)
     if args.sync_calendar:
-        logger.info("[bold cyan]Starting calendar sync...[/bold cyan]")
-        cal_handler = CalendarHandler()
-        schedule_path = os.path.join(content_root, "schedule.yaml")
-        try:
-            cal_handler.sync(schedule_path, course, canvas_obj=canvas, content_root=content_root)
-        except FileNotFoundError:
-            logger.warning("No schedule.yaml found at %s", schedule_path)
-        except Exception as e:
-            logger.error("Calendar sync failed: %s", e)
+        _sync_calendar(course, canvas, content_root)
     else:
         logger.info("[dim]Skipping calendar sync (use --sync-calendar to enable)[/dim]")
 

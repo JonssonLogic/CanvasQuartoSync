@@ -284,3 +284,22 @@ class TestBoardRows:
         save_sync_map(str(tmp_path), sync_map)
         row = self._row(tmp_path, _canvas_item())
         assert row["local_path"] == "01_Intro/01_Week.qmd"
+
+    def test_an_unrecorded_item_that_agrees_matches_the_file(self, tmp_path):
+        """Imported before the import recorded them: no record, yet comparable."""
+        _subheader(tmp_path)
+        row = self._row(tmp_path, _canvas_item())
+        assert row["local_path"] == "01_Intro/01_Week.qmd"
+        assert row["local_changed"] is None
+        assert row["matches_file"] is True
+
+    def test_an_unrecorded_item_that_differs_says_how(self, tmp_path):
+        _link(tmp_path)
+        row = self._row(tmp_path, _canvas_item(type="ExternalUrl", title="Docs",
+                                               external_url="https://example.com/b"))
+        assert row["matches_file"] is False
+        assert "URL in Canvas" in row["drift_detail"]
+
+    def test_a_recorded_item_has_no_matches_file(self, tmp_path):
+        _synced_subheader(tmp_path)
+        assert "matches_file" not in self._row(tmp_path, _canvas_item())

@@ -534,6 +534,100 @@ def test_pull_published_copies_canvas_state_into_files(tmp_path):
     assert "published: false" in b.read_text(encoding="utf-8")
 
 
+# --- Publishing keeps the sync record in step --------------------------------
+#
+# Publishing writes the new state into the file, and the fingerprint covers
+# the whole file, so every publish left the file "Local newer" even though
+# Canvas and the file agreed.
+
+def _synced_file(tmp_path, rel, text):
+    from handlers.module_structure import _current_fingerprint
+    p = tmp_path / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    save_sync_map(str(tmp_path), {rel: {
+        "id": 7, "source_hash": _current_fingerprint(str(p), str(tmp_path)),
+        "last_synced_at": "2026-01-01T00:00:00Z"}})
+    return p
+
+
+def _changed(tmp_path, rel):
+    from handlers.content_utils import load_sync_map
+    from handlers.module_structure import _local_changed
+    return _local_changed(str(tmp_path), rel, load_sync_map(str(tmp_path))[rel])
+
+
+def test_publishing_a_synced_file_keeps_it_in_sync(tmp_path):
+    from handlers.module_structure import write_published_synced
+    rel = "Mod/A.qmd"
+    p = _synced_file(tmp_path, rel, "---\ncanvas:\n  type: assignment\n  published: false\n---\nHi\n")
+
+    assert write_published_synced(str(tmp_path), rel, True) is None
+
+    assert "published: true" in p.read_text(encoding="utf-8")
+    assert _changed(tmp_path, rel) is False
+
+
+def test_publishing_keeps_unsynced_edits_local_newer(tmp_path):
+    from handlers.module_structure import write_published_synced
+    rel = "Mod/A.qmd"
+    p = _synced_file(tmp_path, rel, "---\ncanvas:\n  type: page\n  published: false\n---\nHi\n")
+    p.write_text(p.read_text(encoding="utf-8") + "Edited.\n", encoding="utf-8")
+
+    assert write_published_synced(str(tmp_path), rel, True) is None
+
+    assert _changed(tmp_path, rel) is True
+
+
+def test_publishing_a_never_synced_file_adds_no_record(tmp_path):
+    from handlers.content_utils import load_sync_map
+    from handlers.module_structure import write_published_synced
+    p = tmp_path / "Mod" / "A.qmd"
+    p.parent.mkdir()
+    p.write_text("---\ncanvas:\n  type: page\n  published: false\n---\nHi\n", encoding="utf-8")
+
+    assert write_published_synced(str(tmp_path), "Mod/A.qmd", True) is None
+
+    assert load_sync_map(str(tmp_path)) == {}
+
+
+def test_pull_published_keeps_a_synced_file_in_sync(tmp_path):
+    from handlers.module_structure import pull_published
+    rel = "Mod/A.qmd"
+    _synced_file(tmp_path, rel, "---\ncanvas:\n  type: page\n  published: false\n---\nHi\n")
+    structure = {"modules": [{"items": [
+        {"local_path": rel, "module_item_id": 1, "type": "Page", "published": True},
+    ]}]}
+
+    assert pull_published(structure, str(tmp_path)) == [rel]
+    assert _changed(tmp_path, rel) is False
+
+
+def test_set_published_keeps_a_synced_file_in_sync(tmp_path):
+    import json
+    import sync_to_canvas
+
+    class Item:
+        type = "Assignment"
+        def edit(self, **kw): pass
+
+    class Module:
+        def get_module_item(self, _id): return Item()
+
+    class Course:
+        def get_module(self, _id): return Module()
+
+    rel = "Mod/A.qmd"
+    _synced_file(tmp_path, rel, "---\ncanvas:\n  type: assignment\n  published: false\n---\nHi\n")
+
+    res = sync_to_canvas._set_published(Course(), json.dumps({
+        "target": "item", "module_id": 1, "item_id": 2, "published": True,
+        "local_path": rel}), str(tmp_path))
+
+    assert res["success"], res
+    assert _changed(tmp_path, rel) is False
+
+
 # --- Local change, by fingerprint -------------------------------------------
 #
 # The board used to compare the file's mtime with last_synced_at. A pull,

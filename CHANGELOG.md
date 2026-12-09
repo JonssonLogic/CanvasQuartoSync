@@ -3,7 +3,51 @@
 What changed in each release, for the people using it. Earlier releases are described
 on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/releases).
 
-## Unreleased
+## 0.18.0 - 2026-12-08
+
+### A calmer Course Board
+
+- **Four status words instead of eleven: To sync, Changed in Canvas, Only in Canvas, In
+  sync.** One for each thing to do next. A question mark and a hollow dot mean a guess
+  from timestamps ("Changed in Canvas?" was "Check Canvas"); the tooltip says why.
+- **The numbers at the top are filters**: "3 to sync · 1 changed in Canvas · 2 only in
+  Canvas". Click one to show only those rows, again to show all. A **search box** matches
+  titles and file names. Esc or *Show all* clears; the filter stays across refreshes.
+- **The title opens the file; ↗ next to it opens Canvas.** The path column is gone: the
+  path is the title's tooltip. The type column is gone too: the type is the icon's
+  tooltip, and the icons are VS Code's own instead of emoji.
+- **"Synced 3d ago"** says when the file last went to Canvas. Canvas's own timestamp,
+  which also moves for publishing and grading, is in the tooltip.
+- **Statuses are text, buttons are boxes.** The module's Published badge is a real
+  button like the rows', the module checkbox is a plain selection instead of a red
+  delete box, and Sync ↑ shows on rows that are in sync only on hover.
+- **The module header says what to do**: "2 to sync · 1 changed in Canvas" instead of
+  "4/4 synced", with **Sync module ↑** next to it.
+- **The board keeps its place**: scroll, collapsed modules, selection, filter and focus
+  survive every refresh. A spinner shows on the row being synced, and publishing offers
+  **Undo**.
+- **Colours come from the theme**, so light and high-contrast themes work.
+- **Keyboard**: Tab reaches titles, links and module names, Enter opens them, and
+  Alt+Up/Down moves the focused row or module.
+- The subtitle reads "HT2026 · 45 students · Course published · …" (the course id is in
+  its tooltip), and the drag hint can be closed for good.
+
+### Updates announce themselves
+
+- **Once a day the extension checks for a new release.** When there is one, a
+  notification offers *Update*, *What's new* and *Later*, and the Course Board shows
+  **Update to x.y.z**. Update runs the same update script as by hand, in a terminal, and
+  then offers to reload the window. Commands: **Check for Updates** and **Update
+  CanvasQuartoSync**. This starts with 0.18.0: from 0.17.0, update once by hand.
+
+### Publishing no longer makes a file "Local newer"
+
+- **Publishing or unpublishing on the Course Board, or pulling the published state from
+  Canvas, leaves a synced file "In sync".** The new state is written into the file, and
+  that write alone used to make the file differ from its sync record, so it showed
+  "Local newer" and the next sync re-sent content Canvas already had. The record now
+  follows the write when the file was in sync before it. A file with other edits not
+  yet synced stays "Local newer".
 
 ### Exam sittings under Safe Exam Browser (#66, #68)
 
@@ -116,6 +160,32 @@ Quiz that uses them with `--force` to fix it in Canvas:
 - `cqs check` warns about sequential order with no requirement to put in order, a
   requirement Canvas does not offer for that kind of item, and a `_module.yml` or
   `_modules.yml` in the wrong folder.
+
+### The schedule in Canvas, with a button
+
+- **Sync > Publish Calendar to Canvas** syncs `schedule.yaml` and nothing else. In a
+  terminal: `cqs sync --only schedule.yaml`.
+- **The calendar sync now updates and removes events**, also with `--sync-calendar`. A
+  changed event is replaced instead of duplicated. This covers events created from this
+  version on. Older ones, and events added in Canvas, are left alone.
+
+### The schedule in Outlook, with a button
+
+- **Sync > Publish Calendar to Outlook** does what `cqs ics --publish` does and opens the
+  subscription in Outlook. Click it again when `schedule.yaml` has changed.
+- **Documentation > Calendar in Outlook** shows how to subscribe by hand.
+
+### Course Board
+
+- **"Local newer" means the file's content changed.** The board compared timestamps,
+  so a pull, checkout or merge marked every file a colleague had synced as "Local
+  newer", although a sync would skip them. It now compares the same content
+  fingerprint the sync does. Files synced before fingerprints were recorded still go by
+  timestamp until their next sync.
+- **Sync All** next to **+ New Module** opens the same menu as *Sync All Files* in the
+  Sync tab, for the course on the board. The board reads the course again when a full
+  sync ends, also one started from the Sync tab.
+- **"Unknown" is plain grey text**, not a filled badge that looked like a button.
 
 ### Import keeps the Canvas editor's formatting
 

@@ -2,7 +2,8 @@
 
 A single `schedule.yaml` at the **content root** defines course calendar events.
 
-Calendar sync is **opt-in**: it only runs when the developer passes `--sync-calendar`.
+Calendar sync is **opt-in**: it only runs when the developer publishes the calendar (the VS
+Code button, or `--only schedule.yaml`) or passes `--sync-calendar`.
 Editing this file has no effect on an ordinary sync, so mention it explicitly when you
 change it.
 
@@ -49,10 +50,10 @@ date between `start_date` and `end_date`:
 - **Times are course-local.** A `10:15` start means 10:15 to students, converted to the
   right instant at sync time. A recurring series that spans a daylight-saving change
   keeps its local time on both sides - every occurrence is converted individually.
-- **Duplicates are skipped, not updated.** An event matching an existing one by title,
-  date, start time, and location is left alone. Changing a *time* creates a second event
-  rather than moving the first - the old one must be deleted in Canvas by hand.
-- Events are never deleted by the sync.
+- **Canvas follows the file.** An event the sync created is replaced when it changes here
+  and deleted when it is removed here.
+- **Other events are left alone**: those added in Canvas, and those synced before the tool
+  kept track of its events. Delete them in Canvas by hand.
 
 ## Outlook and other calendar apps
 
