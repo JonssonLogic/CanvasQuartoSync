@@ -38,6 +38,7 @@ MODULE_SETTINGS_FILE = '_module.yml'
 MODULE_KEYS = {
     'require_sequential_progress': ('bool', 'students must complete the requirements in order'),
     'completion_requirements': ('dict', 'file name -> requirement, for items without frontmatter'),
+    'exam': ('dict', 'makes the module an exam sitting under Safe Exam Browser (#68)'),
 }
 
 COMPLETION_TYPES = ('must_view', 'must_mark_done', 'must_contribute', 'must_submit', 'min_score')
@@ -139,6 +140,7 @@ class ModuleSettings:
     require_sequential_progress: bool = None            # None: not declared
     completion_requirements: dict = field(default_factory=dict)  # lowercase name -> Requirement
     names: dict = field(default_factory=dict)            # lowercase name -> name as written
+    exam: object = None                                  # ExamBlock, for an exam sitting (#68)
     problems: list = field(default_factory=list)         # (level, message)
 
     @property
@@ -192,6 +194,10 @@ def load_module_settings(module_dir):
                     continue
                 settings.completion_requirements[str(name).lower()] = req
                 settings.names[str(name).lower()] = str(name)
+        elif key == 'exam':
+            from handlers.exam_sitting import parse_exam_block
+            settings.exam, problems = parse_exam_block(value)
+            settings.problems.extend(problems)
     return settings
 
 

@@ -13,6 +13,7 @@
 - [2. File Organization & Module Order](#2-file-organization--module-order)
   - [Order files](#order-files-_modulesyml-_orderyml)
   - [Module settings and completion requirements](#module-settings-and-completion-requirements-_moduleyml)
+  - [Exam sittings under Safe Exam Browser](#exam-sittings-under-safe-exam-browser-exam-in-_moduleyml)
   - [NN_ prefixes (older courses)](#nn_-prefixes-older-courses)
   - [Converting an NN_ course](#converting-an-nn_-course)
 - [3. Content Types & Metadata](#3-content-types--metadata)
@@ -412,6 +413,136 @@ canvas:
 *   `cqs check` warns when sequential order has nothing to put in order (no item declares
     a requirement), when an entry in `completion_requirements` names a file that is not in
     the module, and when a requirement is one Canvas does not offer for that kind of item.
+
+### Exam sittings under Safe Exam Browser (`exam:` in `_module.yml`)
+
+An exam taken in Safe Exam Browser (SEB) is one module folder, a **sitting**: a start
+page, the quiz, and a receipt page that stays locked until the quiz is submitted. The
+module's `_module.yml` has an `exam:` block:
+
+```yaml
+# Tentamen 2027-01-15/_module.yml
+require_sequential_progress: true
+exam:
+  kind: exam              # exam | re-exam | dry-run
+  quit_token: k7f3q9xa    # random; makes this sitting's quit URL
+  seb_file: GM-Tentamen-2027-01-15.seb
+  also_allow: []          # more pages SEB may open, e.g. a formula sheet
+  state: open             # open | closed
+```
+
+*   **The roles come from the order of the items,** not their names. The first item is the
+    start page, which SEB opens and which sequential order never locks. The New Quiz is the
+    quiz, with `completion_requirement: must_submit`. The page that links `seb:quit` is the
+    receipt page, after the quiz.
+*   **`seb:quit`**, as in `[Avsluta SEB](seb:quit)`, is written by the sync as the sitting's
+    quit URL, `https://<host>/courses/<id>/pages/seb-quit-<quit_token>`. The `.seb` file
+    names the same URL, and SEB closes when a student follows it. No page needs to exist
+    there. Each sitting has its own token, so a receipt page left over from an earlier
+    sitting, or the dry run's, cannot close a later sitting's SEB.
+*   `cqs check` checks every sitting: sequential order is on, the start page comes first, the
+    quiz declares `must_submit` and comes before the receipt page, the quiz has
+    `allowed_attempts: 1`, a `time_limit`, `unlock_at` and `lock_at`, `seb:quit` appears on
+    the receipt page and nowhere else, and, once the quiz is synced, the `.seb` file exists
+    and lets this quiz through. It also warns about a link to a closed sitting's `.seb`.
+
+**From new sitting to closed sitting.** Sittings need order files (`_modules.yml`).
+
+1.  **`cqs exam new "Tentamen" --date 2027-01-15`** writes the folder `Tentamen 2027-01-15/`
+    with the start page, the quiz and the receipt page, an `_order.yml` and the
+    `_module.yml` above, and lists the folder last in `_modules.yml`. Local only. The quiz
+    gets its dates, writing time (`time_limit`, in seconds), one attempt, restricted
+    results and `must_submit`, but no questions. The receipt page gets a random control
+    word for the exam supervisor's list: students raise their hand and show it, and the
+    supervisor ticks them off as done. The quiz's `instructions` tell students how to
+    reach the receipt page once they have submitted: SEB's home button, drawn as **|◀** at
+    the top left, takes them back to the start page, which links it. The start page also
+    warns that the button under an access code says *Submit* (*Lämna in*) but only opens
+    the quiz. `--start`/`--end` set
+    the times; `--kind re-exam` or `dry-run` (worth 0 points); `--from "Tentamen"` copies an
+    earlier sitting's quiz settings, and `--with-questions` its questions too.
+2.  **Write the questions**, then `cqs check`.
+3.  **Sync.** The module, pages and quiz are created unpublished: students see nothing.
+4.  **`cqs exam seb`** writes the `.seb` file into the sitting folder. It reads the pages'
+    addresses and the New Quizzes host from Canvas, follows Canvas's login, asks for the
+    quit password, and prints the URL filter with a self-test. Then it puts a box with
+    the download link at the top of the course's **front page** (`canvas.front_page:
+    true`), or of the page `[exam] link_page` names: students download the file in an
+    ordinary browser before SEB starts, so the link must be outside the sitting. Two
+    comment lines mark the box, so running the command again changes nothing and
+    `cqs exam close` can take it out. **Sync again**: it uploads the file with the page.
+    Only the password's hash is in the file, so it can be committed, but students can read
+    it: use a long password, such as five random words. Once students have their copies,
+    leave the file as it is; changing it takes `--force`, and a sync.
+5.  **Exam day: `cqs exam open`** publishes the module and its three items, and writes
+    `published: true` into the files. It refuses while students cannot download the
+    `.seb` file: when it is missing, linked from no synced page, or not uploaded as it is
+    now (sync first). `--force` opens anyway. Set *Detect multiple sessions* in the quiz's
+    settings in Canvas by hand: the sync cannot.
+6.  **Afterwards: `cqs exam close`**, once the quiz's `lock_at` has passed. In Canvas it
+    deletes the module and the two pages; the quiz stays, outside any module, with every
+    attempt, log and grade. Locally, `_modules.yml` lists the quiz alone
+    (`- Tentamen 2027-01-15/tentaquiz.qmd`), so it stays synced, and the download box comes
+    off its page. A link to the file you wrote by hand is pointed out for you to remove.
+    **Then sync**, so Canvas no longer shows the link; the sync then deletes the uploaded
+    file. The folder stays as the record of the sitting. `--dry-run` shows all of this
+    first, and the command asks before deleting.
+    **Then check every attempt's log** (the quiz's *Moderate* page, *View log*) before
+    releasing the results through its `result_view` and a sync. See below: the log is how
+    an attempt made outside SEB is found.
+7.  **Re-exam:** step 1 with `--from`. Remove the link to the old `.seb`; `cqs check` points
+    it out.
+
+With a name left out, `seb`, `open` and `close` act on the one open sitting.
+
+**`config.toml` for sittings:**
+
+```toml
+[exam]                                   # defaults for cqs exam new
+start = "08:00"
+end = "12:00"
+ip_filter = ["193.10.1.0/24"]            # the exam room's networks
+calculator_type = "scientific"
+file_prefix = "GM"                       # .seb file names; default: course_code
+link_page = "Kursinformation/tentamen.qmd"   # where the download box goes; default: the front page
+
+[seb]
+login_hosts = ["adfs.ju.se", "login.microsoftonline.com"]   # the institution's sign-in
+```
+
+`login_hosts` are the hosts the institution's sign-in passes through, such as its ADFS
+or Microsoft's login. Canvas's own login is always let through: `/login*` and `/SAML2/*`
+on its host, Instructure's login service, and the institution's own address for Canvas
+when Canvas sends its login there first (`ju.instructure.com/login` goes to
+`canvas.ju.se/login`; only `/login*` there). `cqs exam seb` finds that address by
+following Canvas's login redirects, and warns about any step the file would block.
+A step a script takes on a login page is not seen that way, so the institution's
+sign-in host must be in `login_hosts`. To find it, open the course in a private browser
+window and watch the address bar until the password is asked for; then try a login in
+SEB before the exam. SEB's "Page blocked" message shows the blocked address.
+
+**What SEB cannot do with Canvas.** Canvas never checks that the quiz is taken in SEB.
+On exam day the module is published, sequential order locks only the receipt page, and a
+student in the exam room (inside the IP filter) can open the quiz in an ordinary browser
+and take it there. Canvas does not check SEB's Config Key or Browser Exam Key either, so a
+student who writes a freer `.seb` file of their own is not stopped. Making this
+impossible would take an exam system that checks SEB's keys on its server, which Canvas
+does not.
+
+The setup makes such an attempt **visible** instead:
+
+*   **The attempt's log.** New Quizzes logs every session of an attempt with its browser.
+    A session in another browser than SEB means the quiz was opened outside SEB, and a
+    second session means SEB was left, which needs a restart noted by the supervisor at the
+    same time. **This only protects the exam if the teacher checks every attempt's log
+    afterwards**, before releasing the results. `cqs exam close` reminds you. Save the logs
+    you follow up, as PDF or screenshot: they cannot be exported, and Canvas keeps them only
+    for a while. Check in the dry run what the log shows for SEB, so you know what to look
+    for.
+*   **The supervisor's rounds.** SEB runs full screen with its own taskbar; an ordinary
+    browser shows the Windows taskbar and Start button.
+*   **The exit check.** The receipt page opens after submitting in any browser, so the
+    supervisor also checks that SEB's taskbar is on the screen that shows it.
 
 ### `NN_` prefixes (older courses)
 
@@ -1255,6 +1386,8 @@ cqs where                     # which tool, Python and course cqs is using
 cqs github --org jth-crunch   # put the course on GitHub as a private team course
 cqs github invite USERNAME    # invite a teacher to the course's organisation
 cqs ics --publish             # schedule.yaml as a calendar Outlook can subscribe to
+cqs exam new Tentamen --date 2027-01-15   # an exam sitting under Safe Exam Browser
+cqs exam seb | open | close   # its .seb file, exam day, and afterwards
 ```
 
 `cqs` on its own prints the list and does nothing else. Anything that writes to Canvas

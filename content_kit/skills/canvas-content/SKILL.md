@@ -25,6 +25,7 @@ correctly; the developer runs the sync.
 ## Rules of engagement
 
 1. **Never sync.** Do not run `cqs sync`, `cqs import`, `cqs purge`, `cqs rollup`,
+   `cqs exam seb`, `cqs exam open`, `cqs exam close`,
    `sync_to_canvas.py`, `import_from_canvas.py`, `purge_course.py`,
    `run_sync_here.bat`, or anything else that contacts Canvas.
    Pushing to a live course is always the developer's call. Write files and stop.
@@ -128,6 +129,15 @@ graphics/                 not listed in _modules.yml, so never a module
   its folder: `- Worked examples/Centroid.qmd`. Never list a file that is in a module
   folder.
 - Plain filenames: `Welcome.qmd`, `Lab_1.qmd`. Don't add number prefixes.
+- **An exam under Safe Exam Browser is a sitting folder** whose `_module.yml` has an
+  `exam:` block: a start page, the New Quiz, and a receipt page that links `seb:quit`.
+  The teacher makes one with `cqs exam new` (local only; you may run it when asked).
+  Write the questions into its quiz and leave the rest of the shape alone: the order of
+  the three items, the quiz's `completion_requirement: must_submit`, and `seb:quit` on
+  the receipt page only. `cqs check` checks the sitting. See `reference/frontmatter.md`.
+  `cqs exam seb` puts a box with the `.seb` download link on the front page, between two
+  `<!-- cqs exam seb: ... -->` comment lines; leave the box and its comments as they are,
+  since `cqs exam close` finds them by those lines and takes the box out.
 
 ### `NN_` prefixes (older courses)
 

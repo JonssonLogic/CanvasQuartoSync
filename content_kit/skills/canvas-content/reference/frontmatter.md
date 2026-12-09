@@ -38,6 +38,22 @@ completion_requirements:
 |---|---|---|---|
 | `require_sequential_progress` | bool | - (Canvas keeps what it has) | Students must complete the requirements in order; every item after an unmet requirement is locked. Needs at least one item with a requirement |
 | `completion_requirements` | map | - | File name in this folder -> requirement, for items without frontmatter (PDFs, ZIPs). An item's own `completion_requirement` wins |
+| `exam` | map | - | Makes the module an exam sitting under Safe Exam Browser. Its keys are below. `cqs exam new` writes it; don't write one by hand |
+
+### Exam sittings (`exam:` in `_module.yml`)
+
+A sitting is one module folder: the start page first, then the New Quiz with
+`completion_requirement: must_submit`, then the receipt page, which links `seb:quit`
+(`[Avsluta SEB](seb:quit)`). The sync writes `seb:quit` as the sitting's own quit URL.
+`seb:quit` belongs on that one page and nowhere else: anywhere else it is a way out of SEB.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `kind` | string | `exam` | `exam`, `re-exam` or `dry-run` |
+| `quit_token` | string | - (required) | Random lowercase letters and digits; makes the sitting's quit URL. Never change it once the `.seb` file exists |
+| `seb_file` | string | - | The `.seb` file `cqs exam seb` writes into the sitting folder |
+| `also_allow` | list | `[]` | More pages SEB may open, such as a formula sheet. Paths from the sitting folder |
+| `state` | string | `open` | `open` or `closed`. `cqs exam close` sets `closed` |
 
 When the sync changes the requirements of a **published** module, students who already
 got past them keep that access until the teacher runs `cqs relock "<module>"`. That is

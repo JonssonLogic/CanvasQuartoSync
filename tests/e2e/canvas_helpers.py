@@ -188,3 +188,17 @@ def new_quiz_settings(course, credentials, title):
     assert quiz is not None, f"New Quiz '{title}' not found"
     client = NewQuizAPIClient(credentials["api_url"], credentials["api_token"])
     return client.get_quiz(credentials["course_id"], quiz.id).get("quiz_settings") or {}
+
+
+def new_quiz_items(course, credentials, title):
+    """A New Quiz's items as the New Quizzes API returns them, keyed by title.
+
+    The answer key (``entry.scoring_data``) lives only there: the core API
+    and a page's HTML never show which answer Canvas counts as correct.
+    """
+    from handlers.new_quiz_api import NewQuizAPIClient
+    quiz = next((a for a in course.get_assignments() if title in (a.name or "")), None)
+    assert quiz is not None, f"New Quiz '{title}' not found"
+    client = NewQuizAPIClient(credentials["api_url"], credentials["api_token"])
+    items = client.list_items(credentials["course_id"], quiz.id) or []
+    return {(i.get("entry") or {}).get("title"): i.get("entry") or {} for i in items}

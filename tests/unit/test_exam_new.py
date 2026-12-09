@@ -1,0 +1,234 @@
+"""cqs exam new: a sitting folder ready for its questions (#68)."""
+
+import sys
+
+import frontmatter
+import pytest
+
+import exam
+from handlers.course_layout import load_layout
+from handlers.exam_sitting import course_sitting_problems, find_sitting
+
+CONFIG = ('course_id = 19147\ncourse_code = "T1NKHM T102V"\nlanguage = "{lang}"\n'
+          'timezone = "Europe/Stockholm"\n[exam]\nstart = "08:00"\nend = "12:00"\n'
+          'ip_filter = ["193.10.1.0/24"]\ncalculator_type = "scientific"\n')
+
+
+@pytest.fixture
+def course(tmp_path):
+    from handlers import config
+    config._config_cache.clear()
+    (tmp_path / "config.toml").write_text(CONFIG.format(lang="swedish"), encoding="utf-8")
+    (tmp_path / "_modules.yml").write_text("# Moduler\n- Start.qmd   # startsidan\n", encoding="utf-8")
+    (tmp_path / "Start.qmd").write_text('---\ntitle: "Start"\ncanvas:\n  type: page\n---\n', encoding="utf-8")
+    yield tmp_path
+    config._config_cache.clear()
+
+
+def _new(monkeypatch, root, *argv):
+    monkeypatch.setattr(sys, "argv", ["cqs exam", str(root), "new", *argv])
+    return exam.main()
+
+
+def _quiz(root, folder, name="tentaquiz.qmd"):
+    return frontmatter.load(root / folder / name)
+
+
+class TestNew:
+
+    def test_a_complete_sitting(self, course, monkeypatch):
+        assert _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15") == 0
+        s = find_sitting(str(course), "Tentamen 2027-01-15")
+        assert (s.start_page, s.quiz, s.receipt_page) == ("seb_start.qmd", "tentaquiz.qmd", "kvitto.qmd")
+        assert s.exam.kind == "exam" and len(s.exam.quit_token) == 10
+        assert s.exam.seb_file == "T1NKHM-T102V-Tentamen-2027-01-15.seb"
+        assert course_sitting_problems(str(course), load_layout(str(course))) == {}
+
+    def test_listed_last_with_the_comments_kept(self, course, monkeypatch):
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        assert (course / "_modules.yml").read_text(encoding="utf-8") == (
+            "# Moduler\n- Start.qmd   # startsidan\n- Tentamen 2027-01-15\n")
+
+    def test_the_quiz_settings(self, course, monkeypatch):
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        meta = _quiz(course, "Tentamen 2027-01-15").metadata["canvas"]
+        assert meta["type"] == "new_quiz" and meta["published"] is False
+        assert meta["allowed_attempts"] == 1 and meta["time_limit"] == 4 * 3600
+        assert meta["unlock_at"] == "2027-01-15T08:00" and meta["lock_at"] == "2027-01-15T12:00"
+        assert meta["ip_filter"] == ["193.10.1.0/24"] and meta["calculator_type"] == "scientific"
+        assert meta["result_view"] == {"restricted": True}
+        assert meta["completion_requirement"] == "must_submit"
+        text = (course / "Tentamen 2027-01-15" / "tentaquiz.qmd").read_text(encoding="utf-8")
+        assert 'unlock_at: "2027-01-15T08:00"' in text
+        assert ":::: {.question" not in text.split("---")[-1]      # the example is a comment
+
+    def test_options_win_over_config(self, course, monkeypatch):
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15", "--start", "9:00", "--end", "13:30")
+        meta = _quiz(course, "Tentamen 2027-01-15").metadata["canvas"]
+        assert meta["unlock_at"] == "2027-01-15T09:00" and meta["time_limit"] == 270 * 60
+
+    def test_the_way_to_the_receipt_page_names_the_button_seb_shows(self, course, monkeypatch):
+        """The trial: the start page said 'the house', but SEB draws its home button as |◀,
+        and after submitting the student did not know how to reach the receipt page."""
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        d = course / "Tentamen 2027-01-15"
+        instructions = _quiz(course, d.name).metadata["canvas"]["instructions"]
+        assert "När du har lämnat in" in instructions and "Jag har lämnat in" in instructions
+        assert '<img src="seb_home_button.png" alt="|◀"' in instructions
+        start = (d / "seb_start.qmd").read_text(encoding="utf-8")
+        assert "![|◀](seb_home_button.png){style=" in start and "huset" not in start
+        # The icon itself, as SEB draws it, next to them.
+        assert (d / "seb_home_button.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+        # One line in the frontmatter, not folded over several.
+        text = (d / "tentaquiz.qmd").read_text(encoding="utf-8")
+        assert any(line.strip().startswith("instructions:") and line.rstrip().endswith("</p>")
+                   for line in text.splitlines())
+
+    def test_the_pages_explain_the_code_button_and_the_control_word(self, course, monkeypatch):
+        """The second trial: the access code's button says 'Lämna in', which students
+        can read as submitting the exam; and students raise their hand and show the
+        control word, which the supervisor ticks off, instead of carrying the computer."""
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        d = course / "Tentamen 2027-01-15"
+        start = (d / "seb_start.qmd").read_text(encoding="utf-8")
+        assert "*Lämna in*" in start and "lämnar inte in" in start
+        receipt = (d / "kvitto.qmd").read_text(encoding="utf-8")
+        for page in (start, receipt):
+            assert "kontrollord" in page and "Räck upp handen" in page and "Bär fram" not in page
+        assert "kontrollord" in _quiz(course, d.name).metadata["canvas"]["instructions"]
+
+    def test_the_icon_in_the_instructions_gets_its_canvas_address(self, course, monkeypatch):
+        """The sync sends the instructions through process_content, which uploads the icon."""
+        from handlers import content_utils
+        from handlers.exam_templates import QUIZ_INSTRUCTIONS
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        uploaded = []
+
+        def fake_upload(course_obj, path, folder, content_root=None):
+            uploaded.append(path)
+            return "https://canvas.example/files/9/download?verifier=v", 9
+        monkeypatch.setattr(content_utils, "upload_file", fake_upload)
+        html = content_utils.process_content(QUIZ_INSTRUCTIONS["swedish"],
+                                             str(course / "Tentamen 2027-01-15"), None)
+        assert 'src="https://canvas.example/files/9/download' in html and "seb_home_button" not in html
+        assert uploaded and uploaded[0].endswith("seb_home_button.png")
+
+    def test_from_keeps_the_earlier_instructions(self, course, monkeypatch):
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        q = course / "Tentamen 2027-01-15" / "tentaquiz.qmd"
+        post = frontmatter.load(q)
+        post.metadata["canvas"]["instructions"] = "<p>Egna instruktioner.</p>"
+        q.write_text(frontmatter.dumps(post), encoding="utf-8")
+        _new(monkeypatch, course, "Omtenta", "--date", "2027-03-20", "--from", "Tentamen")
+        assert _quiz(course, "Omtenta 2027-03-20").metadata["canvas"]["instructions"] == \
+            "<p>Egna instruktioner.</p>"
+
+    def test_a_receipt_page_with_a_control_word_and_the_quit_link(self, course, monkeypatch):
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        text = (course / "Tentamen 2027-01-15" / "kvitto.qmd").read_text(encoding="utf-8")
+        assert "(seb:quit)" in text and 'title: "Inlämnad: Tentamen 2027-01-15"' in text
+
+    def test_from_an_earlier_sitting(self, course, monkeypatch):
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15", "--start", "08:15")
+        q = course / "Tentamen 2027-01-15" / "tentaquiz.qmd"
+        post = frontmatter.load(q)
+        post.metadata["canvas"]["access_code"] = "kod"
+        post.content = ':::: {.question name="F1" points_possible="1"}\nText\n\n- [x] A\n- [ ] B\n::::\n'
+        q.write_text(frontmatter.dumps(post), encoding="utf-8")
+
+        _new(monkeypatch, course, "Omtenta 1", "--date", "2027-03-20", "--from", "Tentamen")
+        s = find_sitting(str(course), "Omtenta 1")
+        meta = _quiz(course, s.dir).metadata["canvas"]
+        assert s.exam.kind == "re-exam"
+        assert meta["title"] == "Omtenta 1 2027-03-20" and meta["access_code"] == "kod"
+        assert meta["unlock_at"] == "2027-03-20T08:15"              # the earlier time, the new day
+        assert _quiz(course, s.dir).content.strip() == ""            # questions only on request
+        assert s.exam.quit_token != find_sitting(str(course), "Tentamen").exam.quit_token
+
+    def test_from_keeps_its_own_writing_time(self, course, monkeypatch):
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        q = course / "Tentamen 2027-01-15" / "tentaquiz.qmd"
+        q.write_text(q.read_text(encoding="utf-8").replace("time_limit: 14400", "time_limit: 10800"),
+                     encoding="utf-8")
+        _new(monkeypatch, course, "Omtenta", "--date", "2027-03-20", "--from", "Tentamen")
+        assert _quiz(course, "Omtenta 2027-03-20").metadata["canvas"]["time_limit"] == 10800
+
+    def test_with_questions(self, course, monkeypatch):
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        q = course / "Tentamen 2027-01-15" / "tentaquiz.qmd"
+        q.write_text(q.read_text(encoding="utf-8") + "\n:::: {.question}\nX\n::::\n", encoding="utf-8")
+        _new(monkeypatch, course, "Omtenta", "--date", "2027-03-20", "--from", "Tentamen", "--with-questions")
+        assert ":::: {.question}" in _quiz(course, "Omtenta 2027-03-20").content
+
+    def test_a_dry_run_is_worth_nothing(self, course, monkeypatch):
+        _new(monkeypatch, course, "Provkörning", "--date", "2027-01-08", "--kind", "dry-run")
+        assert _quiz(course, "Provkörning 2027-01-08").metadata["canvas"]["points"] == 0
+
+    def test_english_names(self, course, monkeypatch):
+        (course / "config.toml").write_text(CONFIG.format(lang="english"), encoding="utf-8")
+        _new(monkeypatch, course, "Exam", "--date", "2027-01-15")
+        s = find_sitting(str(course), "Exam")
+        assert (s.start_page, s.quiz, s.receipt_page) == ("seb_start.qmd", "exam_quiz.qmd", "receipt.qmd")
+
+    def test_without_a_date(self, course, monkeypatch, capsys):
+        assert _new(monkeypatch, course, "Tentamen") == 0
+        meta = _quiz(course, "Tentamen").metadata["canvas"]
+        assert "unlock_at" not in meta and meta["time_limit"] == 4 * 3600
+        assert "no unlock_at, lock_at yet" in capsys.readouterr().out
+
+
+class TestRefused:
+
+    @pytest.mark.parametrize("argv, fragment", [
+        (["Tentamen", "--date", "15/1"], "YYYY-MM-DD"),
+        (["Tentamen", "--start", "12:00", "--end", "08:00"], "before it starts"),
+        (["Tentamen", "--start", "8"], "a time such as"),
+        (["Tentamen", "--with-questions"], "needs --from"),
+        (["Ten/tamen"], "cannot be a folder name"),
+    ])
+    def test_bad_input(self, course, monkeypatch, capsys, argv, fragment):
+        assert _new(monkeypatch, course, *argv) == 2
+        assert fragment in capsys.readouterr().err
+
+    def test_an_existing_folder(self, course, monkeypatch, capsys):
+        (course / "Tentamen").mkdir()
+        assert _new(monkeypatch, course, "Tentamen") == 2
+        assert "already exists" in capsys.readouterr().err
+
+    def test_a_course_without_order_files(self, course, monkeypatch, capsys):
+        (course / "_modules.yml").unlink()
+        assert _new(monkeypatch, course, "Tentamen") == 2
+        assert "cqs migrate" in capsys.readouterr().err
+
+
+class TestModulesLines:
+    """The two helpers change one line and keep the author's file as written."""
+
+    def test_append_keeps_crlf(self, tmp_path):
+        from handlers.course_layout import append_modules_line
+        (tmp_path / "_modules.yml").write_bytes(b"# x\r\n- A\r\n")
+        assert append_modules_line(str(tmp_path), "Tentamen 2027-01-15")
+        assert (tmp_path / "_modules.yml").read_bytes() == b"# x\r\n- A\r\n- Tentamen 2027-01-15\r\n"
+        assert not append_modules_line(str(tmp_path), "tentamen 2027-01-15")
+
+    def test_replace_a_renamed_module(self, tmp_path):
+        from handlers.course_layout import replace_modules_line
+        (tmp_path / "_modules.yml").write_text("# x\n- Tenta: Tentamen i mekanik  # nu\n- B\n",
+                                               encoding="utf-8")
+        assert replace_modules_line(str(tmp_path), "Tenta", "Tenta/quiz.qmd")
+        assert (tmp_path / "_modules.yml").read_text(encoding="utf-8") == (
+            "# x\n- Tenta/quiz.qmd  # nu\n- B\n")
+        assert not replace_modules_line(str(tmp_path), "Saknas", "x")
+
+    def test_mixed_line_endings(self, tmp_path):
+        from handlers.course_layout import append_modules_line, replace_modules_line
+        (tmp_path / "_modules.yml").write_bytes(b"# x\r\n- A\n- Tenta\r\n")
+        assert replace_modules_line(str(tmp_path), "Tenta", "Tenta/quiz.qmd")
+        assert append_modules_line(str(tmp_path), "B")
+        assert (tmp_path / "_modules.yml").read_bytes() == b"# x\r\n- A\r\n- Tenta/quiz.qmd\r\n- B\r\n"
+
+    def test_append_to_a_file_without_a_last_newline(self, tmp_path):
+        from handlers.course_layout import append_modules_line
+        (tmp_path / "_modules.yml").write_bytes(b"- A")
+        assert append_modules_line(str(tmp_path), "B")
+        assert (tmp_path / "_modules.yml").read_bytes() == b"- A\n- B\n"

@@ -2,6 +2,9 @@
 
 import uuid
 from unittest.mock import patch
+
+import pytest
+
 from handlers.new_quiz_handler import NewQuizHandler
 
 
@@ -78,6 +81,47 @@ class TestTrueFalse:
         }
         result = handler._transform_question(q, 1)
         assert result["entry"]["scoring_data"]["value"] is False
+
+    @staticmethod
+    def _rendered(correct, wrong, correct_first=True):
+        """Answers as they are after rendering: answer_html, no answer_text."""
+        a = {"answer_html": f"<p>{correct}</p>", "answer_weight": 100}
+        b = {"answer_html": f"<p>{wrong}</p>", "answer_weight": 0}
+        return {"question_name": "TF", "question_type": "true_false_question",
+                "answers": [a, b] if correct_first else [b, a]}
+
+    def test_true_survives_rendering(self):
+        """Every true/false question reached Canvas as False: rendering removes
+        answer_text, and the value was read from answer_text only."""
+        q = self._rendered("True", "False")
+        assert handler._transform_question(q, 1)["entry"]["scoring_data"]["value"] is True
+
+    def test_false_survives_rendering(self):
+        q = self._rendered("False", "True", correct_first=False)
+        assert handler._transform_question(q, 1)["entry"]["scoring_data"]["value"] is False
+
+    @pytest.mark.parametrize("word, value", [("Sant", True), ("Rätt", True), ("Falskt", False),
+                                             ("Fel", False), ("true.", True)])
+    def test_swedish_and_punctuation(self, word, value):
+        q = self._rendered(word, "x")
+        assert handler._transform_question(q, 1)["entry"]["scoring_data"]["value"] is value
+
+    def test_an_unknown_word_is_logged(self, caplog):
+        q = self._rendered("Correct", "Wrong")
+        with caplog.at_level("WARNING"):
+            assert handler._transform_question(q, 1)["entry"]["scoring_data"]["value"] is False
+        assert "neither True nor False" in caplog.text
+
+    def test_the_parsed_and_rendered_fixture(self):
+        """The fixture question from the E2E course, as the sync hands it over."""
+        from handlers.qmd_quiz_parser import parse_qmd_quiz
+        with open("tests/fixtures/e2e_content/03_Beam Bending/01_Concept_Quiz.qmd", encoding="utf-8") as f:
+            parsed = parse_qmd_quiz(f.read())
+        questions = parsed[1] if isinstance(parsed, tuple) else parsed["questions"]
+        q, = [q for q in questions if q["question_type"] == "true_false_question"]
+        for ans in q["answers"]:                       # what _render_qmd_questions does
+            ans["answer_html"] = f"<p>{ans.pop('answer_text')}</p>"
+        assert handler._transform_question(q, 1)["entry"]["scoring_data"]["value"] is True
 
 
 class TestMultiAnswer:

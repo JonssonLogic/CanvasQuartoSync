@@ -19,6 +19,42 @@ from handlers.new_quiz_api import NewQuizAPIClient, NewQuizAPIError, resolve_cre
 from handlers.log import logger
 from handlers.render_workspace import render_dir, real_text
 
+# What a true/false question's correct answer may say, in English and Swedish.
+TRUE_WORDS = frozenset({'true', 't', 'yes', 'sant', 'rätt', 'ja'})
+FALSE_WORDS = frozenset({'false', 'f', 'no', 'falskt', 'falsk', 'fel', 'nej'})
+
+
+def answer_plain_text(ans):
+    """An answer's text as a reader sees it, lower case, without markup.
+
+    Rendering replaces ``answer_text`` with ``answer_html``, so the text is
+    taken from the HTML when the plain text is gone.
+    """
+    from html import unescape
+    text = ans.get('answer_text')
+    if not text:
+        text = unescape(re.sub(r'<[^>]+>', ' ', ans.get('answer_html') or ''))
+    return ' '.join(str(text).split()).rstrip('.').lower()
+
+
+def true_false_value(answers, title=''):
+    """The scoring value of a true/false question: does its correct answer say True?
+
+    An answer that is neither a true nor a false word is logged, and the value
+    is False, as it always was.
+    """
+    correct = [a for a in answers if a.get('weight', 0) == 100 or a.get('answer_weight', 0) == 100]
+    if not correct:
+        return False
+    text = answer_plain_text(correct[0])
+    if text in TRUE_WORDS:
+        return True
+    if text not in FALSE_WORDS:
+        logger.warning("    [yellow]%s: the correct answer %r of a true/false question is neither "
+                       "True nor False; Canvas gets False.[/yellow]", title or 'A question', text)
+    return False
+
+
 class NewQuizHandler(BaseHandler):
     """
     Handler for Canvas New Quizzes (assignment-backed).
@@ -119,6 +155,11 @@ class NewQuizHandler(BaseHandler):
         # Build quiz payload with the user's published state directly.
         quiz_payload = self._build_quiz_payload(
             title, published, canvas_meta, resolve_timezone(course, content_root))
+        # A local image or file in the instructions (an exam sitting's |◀ button) gets
+        # its Canvas address, as on a page. process_content above uploaded it already.
+        if quiz_payload.get('instructions'):
+            quiz_payload['instructions'] = process_content(
+                str(quiz_payload['instructions']), base_path, course, content_root=content_root)
 
         if needs_update:
             # Render question content through Quarto (LaTeX, markdown, images)
@@ -708,15 +749,10 @@ class NewQuizHandler(BaseHandler):
             item_data['entry']['interaction_data']['true_choice'] = 'True'
             item_data['entry']['interaction_data']['false_choice'] = 'False'
 
-            correct_value = False
-            for ans in answers:
-                if ans.get('weight', 0) == 100 or ans.get('answer_weight', 0) == 100:
-                    ans_text = str(ans.get('answer_text', '')).lower()
-                    if 'true' in ans_text or 't' == ans_text or 'rätt' == ans_text:
-                        correct_value = True
-                    break
-
-            item_data['entry']['scoring_data']['value'] = correct_value
+            # After rendering the answers carry answer_html, not answer_text:
+            # reading answer_text alone made every true/false question False.
+            item_data['entry']['scoring_data']['value'] = true_false_value(
+                answers, item_data['entry']['title'])
 
         elif interaction_slug == 'numeric':
             scoring_values = []
