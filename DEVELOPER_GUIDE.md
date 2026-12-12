@@ -51,7 +51,7 @@ CanvasQuartoSync/
 │   └── example/               # Sample module for --with-example
 ├── Guides/
 │   ├── Canvas_Sync_User_Guide.md   # Full user-facing documentation
-│   └── Canvas_token_setup.md       # How to get a Canvas API token
+│   └── Canvas_token_setup.md       # Get a Canvas API token, save it once per user
 ├── Example/                   # Reference content directory (module folders, .qmd files)
 ├── extension/                 # VS Code extension (TypeScript + React)
 │   ├── src/                   #   Extension host (Node.js, VS Code API)
@@ -411,6 +411,14 @@ Notes for maintainers:
   The lookup is duplicated in each launcher so a course folder needs no helper file;
   `test_doc_consistency.py` fails if the copies drift, and `test_kit_launchers.py` runs
   them against fake installs.
+- The Canvas token is per user, in `canvas_token` in the same folder (or in
+  `CANVAS_QUARTO_SYNC_DIR` when set): `handlers/token_store.py` (`central_dir()`) and
+  the extension's `canvasToken.ts` (`centralDir()` in `venvResolver.ts`) must agree.
+  Lookup order, identical in `handlers/config.py` and `configLoader.ts`:
+  `CANVAS_API_TOKEN`, the central file, then the deprecated `canvas_token_path` (warns).
+  Unit tests point `CANVAS_QUARTO_SYNC_DIR` at a tmp dir (`tests/unit/conftest.py`), so
+  a developer's own token never answers a test. The repo's `.gitignore` lists
+  `canvas_token` for a dev clone used as the central folder.
 - `.bat` files must stay CRLF (cmd misreads `call :label` with LF), `.sh` files LF.
   `.gitattributes` pins both, and the scaffolder normalises them when copying.
 - To have your own course folders use your dev clone, set `CANVAS_QUARTO_SYNC_DIR` to

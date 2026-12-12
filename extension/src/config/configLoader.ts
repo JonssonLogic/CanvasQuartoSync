@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as TOML from '@iarna/toml';
+import { readCentralToken } from './canvasToken';
 
 export interface CqsConfig {
   course_id?: string;
@@ -22,6 +23,10 @@ export interface CqsConfig {
  * Resolution priority (highest wins):
  * 1. Environment variables (CANVAS_API_URL, CANVAS_API_TOKEN)
  * 2. config.toml values
+ *
+ * The token belongs to the user, not the course (#74). Same order as
+ * handlers/config.py: CANVAS_API_TOKEN, then the central canvas_token file,
+ * then the deprecated canvas_token_path in config.toml (warns).
  */
 export function loadConfig(workspaceRoot: string): CqsConfig | undefined {
   const configPath = path.join(workspaceRoot, 'config.toml');
@@ -36,19 +41,25 @@ export function loadConfig(workspaceRoot: string): CqsConfig | undefined {
   if (process.env.CANVAS_API_URL) {
     parsed.canvas_api_url = process.env.CANVAS_API_URL;
   }
-  if (process.env.CANVAS_API_TOKEN) {
-    parsed.canvas_api_token = process.env.CANVAS_API_TOKEN;
-  }
-
-  // Resolve token from file if not set directly
-  if (!parsed.canvas_api_token && parsed.canvas_token_path) {
-    const tokenFile = path.resolve(workspaceRoot, parsed.canvas_token_path);
-    if (fs.existsSync(tokenFile)) {
-      parsed.canvas_api_token = fs.readFileSync(tokenFile, 'utf-8').trim();
-    }
-  }
-
+  parsed.canvas_api_token = resolveToken(workspaceRoot, parsed.canvas_token_path);
   return parsed;
+}
+
+const warnedTokenPath = new Set<string>();
+
+/** CANVAS_API_TOKEN, else the central canvas_token file, else canvas_token_path (deprecated). */
+function resolveToken(root: string, tokenPath: string | undefined): string | undefined {
+  const token = process.env.CANVAS_API_TOKEN || readCentralToken();
+  if (token) return token;
+  if (!tokenPath) return undefined;
+  const tokenFile = path.resolve(root, tokenPath);
+  if (!fs.existsSync(tokenFile)) return undefined;
+  if (!warnedTokenPath.has(root)) {
+    warnedTokenPath.add(root);
+    console.warn(`[cqs] ${root}: canvas_token_path in config.toml is deprecated. `
+      + 'Save the token once with "Canvas Quarto Sync: Set Canvas Token", then delete canvas_token_path.');
+  }
+  return fs.readFileSync(tokenFile, 'utf-8').trim() || undefined;
 }
 
 /**

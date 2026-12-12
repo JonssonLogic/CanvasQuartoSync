@@ -317,3 +317,41 @@ class TestRelock:
     def test_relock_needs_exactly_one_module(self, course, calls, monkeypatch, args):
         assert run(["relock", *args], course, monkeypatch) == 2
         assert calls == []
+
+
+# ---------------------------------------------------------------------------
+# cqs token (#74)
+# ---------------------------------------------------------------------------
+
+class TestToken:
+
+    def test_set_passes_the_course_along(self, course, calls, monkeypatch):
+        run(["token", "set"], course / "04_Labs", monkeypatch)
+        name, argv = calls[0]
+        assert name == "canvas_token"
+        assert argv[1:] == ["set", "--course", str(course)]
+
+    def test_works_outside_a_course(self, tmp_path, calls, monkeypatch):
+        run(["token", "show", "--url", "https://x.instructure.com"], tmp_path, monkeypatch)
+        assert calls[0][1][1:] == ["show", "--url", "https://x.instructure.com"]
+
+    def test_set_refuses_the_token_as_an_argument(self, course, calls, monkeypatch, capsys):
+        assert run(["token", "set", "1234~secret"], course, monkeypatch) == 2
+        assert calls == []
+        assert "prompts" in capsys.readouterr().err
+
+    def test_needs_set_or_show(self, course, calls, monkeypatch):
+        assert run(["token"], course, monkeypatch) == 2
+        assert calls == []
+
+    def test_show_masks_and_names_the_file(self, isolated_central_dir, tmp_path, monkeypatch, capsys):
+        import canvas_token
+        from handlers import token_store
+        monkeypatch.delenv("CANVAS_API_TOKEN", raising=False)
+        monkeypatch.delenv("CANVAS_API_URL", raising=False)
+        token_store.write_central_token("1234~abcdefghijklmnopqrstuvwxyz")
+        monkeypatch.setattr(sys, "argv", ["cqs token", "show"])
+        assert canvas_token.main() == 0
+        out = capsys.readouterr().out
+        assert "1234…wxyz" in out and "abcdefghijklmnop" not in out
+        assert str(isolated_central_dir) in out

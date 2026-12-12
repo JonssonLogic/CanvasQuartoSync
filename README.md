@@ -46,7 +46,7 @@ on GitHub.
 
 1. Accept the invitation to the organisation (sent by e-mail).
 2. In VS Code: **Clone Repository**, and pick the course.
-3. Set the environment variable `CANVAS_API_TOKEN` to your own Canvas token.
+3. Save your own Canvas token once: **Set Canvas Token** in VS Code, or `cqs token set`.
 4. Ask for a teacher role in the Canvas course.
 
 Then the daily routine: edit, sync. The sync commits your changes, pulls and
@@ -57,19 +57,21 @@ the design is in [Team Mode](Guides/Team_Mode.md).
 
 ## Setting Up Canvas Credentials
 
-You need a Canvas API token to sync. Two options:
+You need a Canvas API token to sync. It belongs to you, not to a course, so you
+save it once and every course finds it. It never goes in the course folder.
 
-**Option A: Token file** (recommended): Save your token to a text file (e.g. `C:\Users\you\privateCanvasToken`), then set the path in `config.toml`:
+- **VS Code:** run **Canvas Quarto Sync: Set Canvas Token** (or click **Set Canvas
+  token** on the Course Board). Paste the token; the extension checks it with Canvas
+  and says "Signed in to Canvas as …".
+- **Terminal:** `cqs token set` prompts for it; `cqs token show` shows it masked,
+  with its file and its Canvas user.
 
-```toml
-canvas_token_path = "C:/Users/you/privateCanvasToken"
-```
-
-**Option B: Environment variable**: Set `CANVAS_API_TOKEN` in PowerShell:
-
-```powershell
-setx CANVAS_API_TOKEN "your_token_here"
-```
+It is saved, readable only by you, in the CQS folder beside the tool:
+`~/.local/share/canvasquartosync/canvas_token` on Linux,
+`~/Library/Application Support/CanvasQuartoSync/canvas_token` on macOS,
+`%LOCALAPPDATA%\CanvasQuartoSync\canvas_token` on Windows. `CANVAS_API_TOKEN`
+overrides it (CI, one-off runs). `canvas_token_path` in `config.toml` still works
+but is deprecated and warns. Details: [Canvas token setup](Guides/Canvas_token_setup.md).
 
 To generate a token: Canvas → Account → Settings → New Access Token.
 
@@ -112,8 +114,7 @@ course_name = "Mechatronics"
 course_code = "TMRK16"
 credits = "7.5 ECTS"
 semester = "Spring 2026"
-canvas_api_url = "https://canvas.university.edu/api/v1"
-canvas_token_path = "C:/Users/you/privateCanvasToken"
+canvas_api_url = "https://canvas.university.edu"
 language = "english"
 ```
 

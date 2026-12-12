@@ -104,6 +104,12 @@
         "icon": "$(trash)"
       },
       {
+        "command": "cqs.setCanvasToken",
+        "title": "Set Canvas Token",
+        "category": "Canvas Quarto Sync",
+        "icon": "$(key)"
+      },
+      {
         "command": "cqs.openCourseBoard",
         "title": "Open Course Board",
         "category": "Canvas Quarto Sync",

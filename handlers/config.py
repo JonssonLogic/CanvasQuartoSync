@@ -5,6 +5,11 @@ Resolution priority (highest wins):
   1. CLI arguments (where applicable)
   2. Environment variables (CANVAS_API_URL, CANVAS_API_TOKEN)
   3. config.toml in the content root directory
+
+The token is the exception: it belongs to a person, not a course. It comes
+from CANVAS_API_TOKEN, else the central canvas_token file beside the tool's
+venv (handlers.token_store), else the deprecated canvas_token_path in
+config.toml, which still works but warns (#74).
 """
 
 import os
@@ -22,13 +27,7 @@ def load_config(content_root):
 
     cfg = _read_toml(content_root)
 
-    # Resolve token: env var wins, then read from file path in toml
-    token = os.environ.get("CANVAS_API_TOKEN")
-    if not token:
-        token_path = cfg.get("canvas_token_path", "")
-        if token_path:
-            token = _read_token_file(token_path, content_root)
-    cfg["canvas_api_token"] = token or ""
+    cfg["canvas_api_token"] = _resolve_token(cfg, content_root)
 
     # Resolve API URL: env var wins, then toml
     env_url = os.environ.get("CANVAS_API_URL")
@@ -37,6 +36,92 @@ def load_config(content_root):
 
     _config_cache[content_root] = cfg
     return cfg
+
+
+def _resolve_token(cfg, content_root):
+    """CANVAS_API_TOKEN, else the central canvas_token file, else canvas_token_path (warns)."""
+    from handlers.token_store import read_central_token
+
+    token = os.environ.get("CANVAS_API_TOKEN") or read_central_token()
+    if token:
+        return token
+    token_path = cfg.get("canvas_token_path", "")
+    if not token_path:
+        return ""
+    token = _read_token_file(token_path, content_root)
+    if token:
+        _warn_token_path(content_root)
+    return token or ""
+
+
+def token_path_notice():
+    """The deprecation message for canvas_token_path in config.toml."""
+    from handlers.token_store import token_path
+    return ("canvas_token_path in config.toml is deprecated: the token belongs to you, "
+            "not the course. Save it once in " + token_path() + " (VS Code: "
+            "'Canvas Quarto Sync: Set Canvas Token'; terminal: 'cqs token set'), then delete "
+            "canvas_token_path from config.toml.")
+
+
+_warned_token_roots = set()
+
+
+def _warn_token_path(content_root):
+    key = os.path.abspath(content_root)
+    if key in _warned_token_roots:
+        return
+    _warned_token_roots.add(key)
+    from handlers.log import logger
+    logger.warning("[yellow]%s[/yellow]", token_path_notice())
+
+
+def token_hint():
+    """Where the token goes and how to put it there, the same in every script."""
+    from handlers.token_store import token_path
+    return ("Save your Canvas token once in " + token_path() + ": in VS Code run "
+            "'Canvas Quarto Sync: Set Canvas Token', in a terminal 'cqs token set'. "
+            "CANVAS_API_TOKEN overrides it.")
+
+
+def dead_token_path(content_root):
+    """canvas_token_path when config.toml names a file that is not on this computer."""
+    if not content_root:
+        return None
+    rel = _read_toml(content_root).get("canvas_token_path")
+    if not rel:
+        return None
+    path = rel if os.path.isabs(rel) else os.path.join(content_root, rel)
+    return None if os.path.isfile(path) else rel
+
+
+def missing_credentials_message(content_root=None):
+    """The error for a missing Canvas URL or token."""
+    dead = dead_token_path(content_root)
+    why = (f"config.toml points to a token at {dead}, which is not on this computer. "
+           if dead else "")
+    return ("Canvas credentials not found. " + why + token_hint()
+            + " The Canvas address is canvas_api_url in config.toml (or CANVAS_API_URL).")
+
+
+def ensure_api_credentials(content_root):
+    """(api_url, api_token), asking for the token in a terminal when there is none (#74).
+
+    Only when a person sits at the terminal: the extension and CI run the
+    scripts without one, and get the error message instead.
+    """
+    import sys
+    url, token = get_api_credentials(content_root)
+    if token or not url or not sys.stdin.isatty():
+        return url, token
+    from handlers import token_store
+    dead = dead_token_path(content_root)
+    print(f"config.toml points to a Canvas token at {dead}, which is not on this computer."
+          if dead else "No Canvas token is saved for your user on this computer.")
+    print(f"Save yours once, for all your courses, in {token_store.token_path()}.")
+    token = token_store.prompt_and_save(url)
+    if token:
+        _config_cache.pop(content_root, None)
+    return url, token or ""
 
 
 def get_api_credentials(content_root):

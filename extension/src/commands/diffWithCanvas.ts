@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { ensureToken } from '../config/canvasToken';
 import * as path from 'path';
 import { spawn } from 'child_process';
 import { resolvePython, resolveCqsRoot } from '../python/venvResolver';
@@ -27,6 +28,7 @@ export async function diffWithCanvas(extensionPath: string): Promise<void> {
     vscode.window.showErrorMessage('No workspace folder open.');
     return;
   }
+  if (!(await ensureToken(workspaceRoot, true))) return;
 
   const pythonPath = resolvePython();
   if (!pythonPath) {
@@ -92,6 +94,7 @@ async function runDriftCheck(
     vscode.window.showErrorMessage('No workspace folder open.');
     return;
   }
+  if (!(await ensureToken(workspaceRoot, true))) return;
 
   const pythonPath = resolvePython();
   if (!pythonPath) {

@@ -57,9 +57,11 @@ This system automates the synchronization of local course content to a Canvas co
     ```bash
     pip install canvasapi python-frontmatter PyYAML asteval rich
     ```
-4.  **Environment Variables**:
-    *   `CANVAS_API_URL` (e.g., `https://canvas.instructure.com`)
-    *   `CANVAS_API_TOKEN` (Your generated API Access Token)
+4.  **Canvas token**: save yours once with **Set Canvas Token** in VS Code or
+    `cqs token set` in a terminal. It lives in the CQS folder beside the tool, never
+    in the course folder (see [Canvas token setup](Canvas_token_setup.md)).
+    `CANVAS_API_TOKEN` overrides it. The Canvas address is `canvas_api_url` in
+    `config.toml` (or `CANVAS_API_URL`).
 
 ### Configuration
 The **Course ID** is set in `config.toml` in the content folder:

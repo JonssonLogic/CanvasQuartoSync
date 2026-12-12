@@ -28,7 +28,7 @@ import sys
 from canvasapi import Canvas
 
 from handlers.log import logger, setup_logging
-from handlers.config import get_api_credentials, get_course_id
+from handlers.config import get_api_credentials, get_course_id, missing_credentials_message, ensure_api_credentials
 from handlers.content_utils import verify_sync_map_course
 from handlers.rollup import (RollupConfigError, apply_rollup, discover_rollups,
                              evaluate_rollup, restrict_to_students)
@@ -36,13 +36,11 @@ from handlers.rollup import (RollupConfigError, apply_rollup, discover_rollups,
 
 def _connect(content_root, course_id_arg):
     """Resolve credentials and course the same way the sync does."""
-    api_url, api_token = get_api_credentials(content_root)
+    api_url, api_token = ensure_api_credentials(content_root)
     course_id = get_course_id(content_root, course_id_arg)
 
     if not api_url or not api_token:
-        logger.error("[red]Canvas credentials not found.[/red] Set CANVAS_API_URL / "
-                     "CANVAS_API_TOKEN env vars, or provide canvas_api_url / "
-                     "canvas_token_path in config.toml.")
+        logger.error("[red]%s[/red]", missing_credentials_message(content_root))
         return None
     if not course_id:
         logger.error("[red]Course ID not specified.[/red] Provide it via --course-id, "

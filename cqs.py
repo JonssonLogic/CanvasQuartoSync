@@ -16,6 +16,7 @@ Each verb runs one of the existing scripts, which keep working on their own
     cqs migrate             course_board.py migrate  NN_ prefixes -> order files, local only
     cqs ics                 ics_export.py            schedule.yaml -> .ics, --publish to a gist
     cqs exam ...            exam.py                  exam sittings under Safe Exam Browser
+    cqs token set|show      canvas_token.py          your Canvas token, in the CQS folder
     cqs where              which tool, which Python, which course
 
 The course is found the way git finds a repository: walk up from the current
@@ -62,6 +63,9 @@ usage: cqs [-C DIR] <command> [options]
   exam seb [SITTING] Write a sitting's Safe Exam Browser file. Reads Canvas.
   exam open|close    Publish a sitting on exam day; afterwards delete its pages
                      and module, keeping the quiz. Write to Canvas.
+  token set          Save your Canvas API token once, for every course. Prompts;
+                     never pass the token as an argument.
+  token show         Show the saved token (masked), its file and its Canvas user.
   where             Show which tool, Python and course cqs would use.
 
   -C DIR             Run as if started in DIR.
@@ -213,6 +217,18 @@ def _exam(args, cwd):
     return 'exam', [_require_root(cwd), *args]
 
 
+def _token(args, cwd):
+    if not args or args[0] not in ('set', 'show'):
+        raise CqsError("usage: cqs token set|show")
+    values = [a for i, a in enumerate(args[1:], 1)
+              if not a.startswith('-') and args[i - 1] != '--url']
+    if args[0] == 'set' and values:
+        raise CqsError("cqs token set prompts for the token; do not pass it as an argument "
+                       "(it would stay in your shell history).")
+    root = find_course_root(cwd)
+    return 'canvas_token', [*args, *(['--course', root] if root else [])]
+
+
 def _kit(args, cwd):
     if not args or args[0] != 'update':
         raise CqsError("usage: cqs kit update")
@@ -233,6 +249,7 @@ VERBS = {
     'migrate': _migrate,
     'ics': _ics,
     'exam': _exam,
+    'token': _token,
 }
 
 
@@ -242,13 +259,8 @@ VERBS = {
 
 def install_dir():
     """Where install.ps1 / install.sh put the tool. Keep in step with venvResolver.ts."""
-    if os.name == 'nt':
-        base = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Local')
-        return os.path.join(base, 'CanvasQuartoSync')
-    if sys.platform == 'darwin':
-        return os.path.join(os.path.expanduser('~'), 'Library', 'Application Support', 'CanvasQuartoSync')
-    data = os.environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
-    return os.path.join(data, 'canvasquartosync')
+    from handlers.token_store import install_dir as _install_dir
+    return _install_dir()
 
 
 def _same(a, b):

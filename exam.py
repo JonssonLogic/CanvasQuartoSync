@@ -36,11 +36,10 @@ def _course_setup(root):
 
 def _canvas_course(root, course_id):
     from canvasapi import Canvas
-    from handlers.config import get_api_credentials
-    api_url, token = get_api_credentials(root)
+    from handlers.config import ensure_api_credentials, missing_credentials_message
+    api_url, token = ensure_api_credentials(root)
     if not api_url or not token:
-        raise ExamError("no Canvas URL or token: set canvas_api_url and canvas_token_path in "
-                        "config.toml, or CANVAS_API_URL and CANVAS_API_TOKEN.")
+        raise ExamError(missing_credentials_message(root))
     return Canvas(api_url, token).get_course(course_id)
 
 

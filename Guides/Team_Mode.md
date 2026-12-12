@@ -215,8 +215,8 @@ organisation is never guessed: `--org`, or a list that puts the last choice
 first. Once the repository exists, everything reads it from the git remote.
 
 Then, per teacher: `cqs github invite USERNAME` (an organisation owner runs
-it), a clone in VS Code, their own Canvas token in `CANVAS_API_TOKEN`, and a
-teacher role in the Canvas course.
+it), a clone in VS Code, their own Canvas token saved once (`cqs token set` or
+**Set Canvas Token**; never in the repo), and a teacher role in the Canvas course.
 
 ## Still open
 

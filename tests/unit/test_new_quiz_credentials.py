@@ -62,3 +62,10 @@ def test_config_wins_over_course_connection(tmp_path):
 def test_nothing_available_raises_clear_error():
     with pytest.raises(NewQuizAPIError, match="credentials"):
         resolve_credentials(None, None)
+
+
+def test_central_token_file_used(tmp_path):
+    from handlers import token_store
+    token_store.write_central_token("central-token")
+    (tmp_path / "config.toml").write_text('canvas_api_url = "https://toml.example.com"\n')
+    assert resolve_credentials(None, str(tmp_path)) == ("https://toml.example.com", "central-token")
