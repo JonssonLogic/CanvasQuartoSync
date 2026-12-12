@@ -39,6 +39,14 @@ computer where its teacher has saved a token, and a course folder never holds on
 - Every "credentials not found" message names the central file and the command. The
   board's banner no longer reads "No a Canvas API token".
 
+### Open the Course Board or Calendar for a named course
+
+`cqs.openCourseBoard` and `cqs.openCalendar` take an optional course folder (a path or
+Uri inside the course, or the course folder itself). Another extension, a link or a
+script can open the right course in a window that holds several, without the quick pick.
+A folder with no `config.toml` at or above it gets an error message. Without the
+argument the commands work as before.
+
 ### Exam sittings under Safe Exam Browser (#66, #68)
 
 An exam taken in Safe Exam Browser (SEB) is now one module folder, a **sitting**: a start
