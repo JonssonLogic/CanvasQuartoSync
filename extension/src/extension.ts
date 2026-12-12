@@ -18,6 +18,10 @@ import { openGradeRollupPanel } from './providers/gradeRollupPanel';
 import { showWelcomeIfNeeded } from './providers/welcomePanel';
 import { registerTerminalPath } from './providers/terminalPath';
 import { checkForUpdate, runUpdate } from './commands/updateCheck';
+import * as fs from 'fs';
+import * as path from 'path';
+import { ensureToken, needsToken, setCanvasToken, SetTokenOptions } from './config/canvasToken';
+import { getCourseRoot, getWorkspaceRoot } from './config/configLoader';
 
 export function activate(context: vscode.ExtensionContext) {
   const version = context.extension.packageJSON?.version ?? 'unknown';
@@ -40,6 +44,9 @@ export function activate(context: vscode.ExtensionContext) {
 
   // Commands
   context.subscriptions.push(
+    vscode.commands.registerCommand('cqs.setCanvasToken', (opts?: SetTokenOptions) =>
+      setCanvasToken(opts ?? { root: getCourseRoot() })
+    ),
     vscode.commands.registerCommand('cqs.newProject', () =>
       openNewProjectPanel(context.extensionPath)
     ),
@@ -99,6 +106,14 @@ export function activate(context: vscode.ExtensionContext) {
   // A new release? Asked once a day, a little after start-up so it does not
   // compete with opening the course.
   const updateTimer = setTimeout(() => { void checkForUpdate(context, false); }, 15000);
+
+  // A course opened on a computer with no Canvas token for this user (or a
+  // config.toml whose canvas_token_path points nowhere here): ask for it now,
+  // not at the first failed sync (#74).
+  const wsRoot = getWorkspaceRoot();
+  if (wsRoot && fs.existsSync(path.join(wsRoot, 'config.toml')) && needsToken(wsRoot)) {
+    void ensureToken(wsRoot, false);
+  }
   context.subscriptions.push({ dispose: () => clearTimeout(updateTimer) });
 
   // Welcome tab on first activation (if no config.toml)

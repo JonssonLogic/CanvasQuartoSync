@@ -31,7 +31,7 @@ from canvasapi import Canvas
 
 from handlers import __version__, full_version
 from handlers.log import logger, setup_logging
-from handlers.config import get_api_credentials, get_course_id
+from handlers.config import get_api_credentials, get_course_id, missing_credentials_message, ensure_api_credentials
 
 
 def _get_name(obj, category):
@@ -174,10 +174,9 @@ def main():
         sys.exit(1)
 
     # --- Credentials & course ---
-    api_url, api_token = get_api_credentials(content_root)
+    api_url, api_token = ensure_api_credentials(content_root)
     if not api_url or not api_token:
-        logger.error("Canvas credentials not found. Set CANVAS_API_URL / CANVAS_API_TOKEN env vars, "
-                      "or provide canvas_api_url / canvas_token_path in config.toml.")
+        logger.error(missing_credentials_message(content_root))
         sys.exit(1)
 
     course_id = get_course_id(content_root, args.course_id)

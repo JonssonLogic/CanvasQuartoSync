@@ -50,9 +50,9 @@ examples:
   cqs github orgs
       List the organisations you can create repositories in.
 
-Afterwards each teacher clones the repo (VS Code: Clone Repository), sets
-CANVAS_API_TOKEN to their own Canvas token, and needs a teacher role in the
-Canvas course.
+Afterwards each teacher clones the repo (VS Code: Clone Repository), saves
+their own Canvas token once ('Canvas Quarto Sync: Set Canvas Token', or `cqs token set`), and
+needs a teacher role in the Canvas course.
 
 The token: GH_TOKEN or GITHUB_TOKEN, else the GitHub CLI (`gh auth login`
 once). In VS Code, the "Create GitHub Repository" button signs in for you.
@@ -516,8 +516,9 @@ def create(root, org=None, name=None, yes=False, dry_run=False, gh=None, interac
     print(f"\nDone: https://github.com/{org}/{name} (private, team mode).")
     print("Next:")
     print(f"  - Invite the other teachers: cqs github invite <github-username>")
-    print("  - Each teacher: VS Code > Clone Repository > this repository; set")
-    print("    CANVAS_API_TOKEN to their own Canvas token; a teacher role in Canvas.")
+    print("  - Each teacher: VS Code > Clone Repository > this repository; save")
+    print("    their own Canvas token once (Canvas Quarto Sync: Set Canvas Token, or cqs token set);")
+    print("    a teacher role in Canvas.")
     return 0
 
 

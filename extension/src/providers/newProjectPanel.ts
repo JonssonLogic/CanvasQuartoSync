@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { resolveCqsRoot } from '../python/venvResolver';
+import { centralTokenPath, hasToken, setCanvasToken } from '../config/canvasToken';
 import { studyGuideTemplate } from '../templates/studyGuide';
 
 // ── New Project Webview Panel ────────────────────────────────────────
@@ -10,7 +11,7 @@ import { studyGuideTemplate } from '../templates/studyGuide';
 // the user fills in all course configuration at once:
 //   - Project folder (with Browse button)
 //   - Course name, code, Canvas ID
-//   - Canvas API URL, token file
+//   - Canvas API URL, and the Canvas token if this user has none saved
 //   - Semester, language, credits
 //
 // Submitting the form creates the project scaffold.
@@ -54,20 +55,9 @@ export function openNewProjectPanel(extensionPath: string): void {
         }
         break;
       }
-      case 'browseToken': {
-        const uri = await vscode.window.showOpenDialog({
-          canSelectFiles: true,
-          canSelectFolders: false,
-          canSelectMany: false,
-          openLabel: 'Select Token File',
-          filters: { 'All files': ['*'] },
-        });
-        if (uri && uri.length > 0) {
-          currentPanel?.webview.postMessage({
-            type: 'tokenSelected',
-            path: uri[0].fsPath,
-          });
-        }
+      case 'setToken': {
+        await setCanvasToken({ url: msg.url });
+        currentPanel?.webview.postMessage({ type: 'tokenStatus', html: tokenStatusHtml() });
         break;
       }
       case 'createProject': {
@@ -88,7 +78,6 @@ interface ProjectData {
   courseCode: string;
   courseId: string;
   canvasApiUrl: string;
-  tokenPath: string;
   semester: string;
   language: string;
   credits: string;
@@ -122,7 +111,6 @@ async function createProject(
       `credits = "${data.credits || '7.5 ECTS'}"`,
       `semester = "${data.semester}"`,
       `canvas_api_url = "${data.canvasApiUrl}"`,
-      `canvas_token_path = "${(data.tokenPath || 'privateCanvasToken').replace(/\\/g, '/')}"`,
       `language = "${data.language || 'english'}"`,
     ].join('\n');
 
@@ -157,6 +145,12 @@ async function createProject(
 
     // Notify the webview
     currentPanel?.webview.postMessage({ type: 'projectCreated' });
+
+    // The token is the user's, not the course's (#74): ask for it once.
+    if (!hasToken()) {
+      await setCanvasToken({ url: data.canvasApiUrl });
+      currentPanel?.webview.postMessage({ type: 'tokenStatus', html: tokenStatusHtml() });
+    }
 
     const action = await vscode.window.showInformationMessage(
       `Course project "${data.courseName}" created!`,
@@ -415,11 +409,11 @@ function getFormHtml(): string {
         <input type="text" id="canvasApiUrl" value="https://your-institution.instructure.com/api/v1" />
       </div>
       <div class="field">
-        <label>Token File</label>
-        <div class="hint">A file containing your Canvas API token. Leave as default to set up later.</div>
+        <label>Canvas Token</label>
+        <div class="hint">Yours, not the course's: saved once for all your courses, never in the course folder.</div>
         <div class="browse-row">
-          <input type="text" id="tokenPath" value="privateCanvasToken" placeholder="Path to token file" />
-          <button onclick="browseToken()">Browse</button>
+          <span id="tokenStatus">${tokenStatusHtml()}</span>
+          <button onclick="setToken()">Set Canvas token</button>
         </div>
       </div>
     </div>
@@ -438,8 +432,8 @@ function getFormHtml(): string {
       vscode.postMessage({ type: 'browseFolder' });
     }
 
-    function browseToken() {
-      vscode.postMessage({ type: 'browseToken' });
+    function setToken() {
+      vscode.postMessage({ type: 'setToken', url: document.getElementById('canvasApiUrl').value });
     }
 
     function createProject() {
@@ -457,7 +451,6 @@ function getFormHtml(): string {
           courseCode: document.getElementById('courseCode').value,
           courseId: document.getElementById('courseId').value,
           canvasApiUrl: document.getElementById('canvasApiUrl').value,
-          tokenPath: document.getElementById('tokenPath').value,
           semester: document.getElementById('semester').value,
           language: document.getElementById('language').value,
           credits: document.getElementById('credits').value,
@@ -471,8 +464,8 @@ function getFormHtml(): string {
         case 'folderSelected':
           document.getElementById('folder').value = msg.path;
           break;
-        case 'tokenSelected':
-          document.getElementById('tokenPath').value = msg.path;
+        case 'tokenStatus':
+          document.getElementById('tokenStatus').innerHTML = msg.html;
           break;
         case 'projectCreated': {
           const btn = document.getElementById('createBtn');
@@ -487,4 +480,13 @@ function getFormHtml(): string {
   </script>
 </body>
 </html>`;
+}
+
+/** Whether a token is saved, for the form. Escaped: the path is shown as text. */
+function tokenStatusHtml(): string {
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  if (process.env.CANVAS_API_TOKEN) return 'Set by CANVAS_API_TOKEN in this environment.';
+  return hasToken()
+    ? `Saved in ${esc(centralTokenPath())}.`
+    : 'None saved yet. Create one in Canvas: Account &gt; Settings &gt; New access token.';
 }

@@ -5,6 +5,40 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 
 ## Unreleased
 
+### The Canvas token: one per user, saved once (#74)
+
+The Canvas API token now lives once per user in the CQS folder beside the tool's venv,
+as `canvas_token` (Linux `~/.local/share/canvasquartosync/`, macOS
+`~/Library/Application Support/CanvasQuartoSync/`, Windows
+`%LOCALAPPDATA%\CanvasQuartoSync\`), readable only by its owner. A course works on any
+computer where its teacher has saved a token, and a course folder never holds one.
+
+- **Set Canvas Token** (VS Code command): a password box, a check with Canvas, then
+  "Signed in to Canvas as <name>". The next sync and the Course Board use it at once,
+  with no restart of the VS Code server.
+- The Course Board's "No Canvas API token" and "Canvas refused the API token" banners
+  get a **Set Canvas token** button, and the board shows the course as soon as it is saved.
+- **Asked for, not just reported.** With no token for this user (no `CANVAS_API_TOKEN`,
+  no central file, and a `canvas_token_path` that points nowhere on this computer, such
+  as another teacher's `C:\...` path), the extension asks for the token when a course
+  opens, when the Course Board opens, and before a sync, import, diff or purge. In a
+  terminal, `cqs sync`, `import`, `rollup`, `purge` and `exam` ask for it too, check it
+  and save it, then carry on. Without a terminal (CI, the extension's own runs) they
+  stop with the message, which now names the missing file.
+- **`cqs token set`** prompts for the token (never as an argument) and checks it;
+  **`cqs token show`** prints it masked, with its file and its Canvas user.
+- Lookup order, the same in the sync and the extension: `CANVAS_API_TOKEN`, then the
+  central file, then `canvas_token_path` in `config.toml`, which still works but is
+  **deprecated** and warns.
+- Migration: when a course's `canvas_token_path` names a file that exists and no
+  central token is saved, the Course Board (and `cqs token set`) offers once to copy it,
+  then to remove the key from `config.toml`.
+- New Project, Initialize Course and `cqs init` no longer write `canvas_token_path`;
+  they ask for the token when none is saved. The `config.toml` templates say the token
+  never goes in the course folder.
+- Every "credentials not found" message names the central file and the command. The
+  board's banner no longer reads "No a Canvas API token".
+
 ### Exam sittings under Safe Exam Browser (#66, #68)
 
 An exam taken in Safe Exam Browser (SEB) is now one module folder, a **sitting**: a start

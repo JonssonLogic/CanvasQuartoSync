@@ -38,7 +38,7 @@ from canvasapi import Canvas
 from handlers import course_layout as cl
 from handlers import __version__, full_version
 from handlers.log import logger, setup_logging
-from handlers.config import load_config, get_api_credentials, get_course_id
+from handlers.config import load_config, get_api_credentials, get_course_id, missing_credentials_message, ensure_api_credentials
 from handlers.dates import resolve_timezone, to_local_naive
 
 
@@ -1400,11 +1400,11 @@ def main():
         os.makedirs(output_path, exist_ok=True)
 
     # Resolve credentials
-    API_URL, API_TOKEN = get_api_credentials(output_path)
+    API_URL, API_TOKEN = ensure_api_credentials(output_path)
     course_id = get_course_id(output_path, args.course_id)
 
     if not API_URL or not API_TOKEN:
-        logger.error("[red]Canvas credentials not found.[/red] Set CANVAS_API_URL / CANVAS_API_TOKEN env vars, or provide canvas_api_url / canvas_token_path in config.toml.")
+        logger.error("[red]%s[/red]", missing_credentials_message(output_path))
         return
 
     if not course_id:

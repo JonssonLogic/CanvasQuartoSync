@@ -3,6 +3,7 @@ import * as path from 'path';
 import { spawn } from 'child_process';
 import { resolvePython, resolveCqsRoot } from '../python/venvResolver';
 import { getCourseRoot, resolveCourseRoot, setCourseRoot } from '../config/configLoader';
+import { ensureToken, needsToken, offerTokenMigration } from '../config/canvasToken';
 import { diffFileWithCanvas } from '../commands/diffWithCanvas';
 import { onDidFinishSync, showSyncMenu } from '../commands/syncToCanvas';
 import { setSyncing } from './statusBar';
@@ -114,6 +115,13 @@ export async function openCourseBoard(context: vscode.ExtensionContext): Promise
   if (!root) return;
   setCourseRoot(root);
   log.appendLine(`[open] course folder: ${root}`);
+  // A course that still names a token file in config.toml: offer, once, to
+  // move it to the central folder (#74). Not awaited: the board opens anyway.
+  // No token at all: ask for one (once a session; the banner keeps its button).
+  void offerTokenMigration(context, root)
+    .then(async copied => copied || (needsToken(root) && await ensureToken(root, false)))
+    .then(saved => { if (saved) void refreshPanel(extensionPath); })
+    .catch(() => undefined);
 
   if (currentPanel) {
     currentPanel.title = `Course Board: ${path.basename(root)}`;
@@ -218,6 +226,9 @@ export async function openCourseBoard(context: vscode.ExtensionContext): Promise
       await handleRollup(extensionPath, msg.action, msg.target);
     } else if (msg.type === 'openConfig') {
       await openConfig();
+    } else if (msg.type === 'setToken') {
+      const saved = await vscode.commands.executeCommand<boolean>('cqs.setCanvasToken', { root: ws });
+      if (saved) await refreshPanel(extensionPath);
     } else if (msg.type === 'boardOp') {
       await handleBoardOp(extensionPath, msg.op);
     } else if (msg.type === 'convert') {
@@ -272,9 +283,8 @@ const CONFIG_STARTER = `# CanvasQuartoSync course settings. The user guide lists
 course_id      = 0     # the number in the Canvas course address: .../courses/12345
 canvas_api_url = ""    # e.g. "https://yourschool.instructure.com"
 
-# The API token goes in the CANVAS_API_TOKEN environment variable, or in a
-# gitignored file named here:
-# canvas_token_path = "canvas_token.txt"
+# The Canvas API token never goes in the course folder. Save it once for all
+# your courses with the command "Set Canvas Token" (or 'cqs token set').
 `;
 
 async function openConfig(): Promise<void> {
@@ -1072,8 +1082,10 @@ function groupLabel(g: 'to-sync' | 'changed' | 'canvas-only' | 'in-sync', c: Gro
 const PROBLEM_ACTIONS: Record<string, { label: string; js: string }[]> = {
   no_config: [{ label: 'Open config.toml', js: 'openConfig()' }, { label: 'Retry', js: 'refresh()' }],
   no_course_id: [{ label: 'Open config.toml', js: 'openConfig()' }, { label: 'Retry', js: 'refresh()' }],
-  no_credentials: [{ label: 'Open config.toml', js: 'openConfig()' }, { label: 'Retry', js: 'refresh()' }],
-  bad_token: [{ label: 'Open config.toml', js: 'openConfig()' }, { label: 'Retry', js: 'refresh()' }],
+  // The token is the user's, saved once in the CQS folder (#74); config.toml
+  // only holds canvas_api_url, which no_credentials may also be about.
+  no_credentials: [{ label: 'Set Canvas token', js: 'setToken()' }, { label: 'Open config.toml', js: 'openConfig()' }, { label: 'Retry', js: 'refresh()' }],
+  bad_token: [{ label: 'Set Canvas token', js: 'setToken()' }, { label: 'Retry', js: 'refresh()' }],
   course_not_found: [{ label: 'Open config.toml', js: 'openConfig()' }, { label: 'Retry', js: 'refresh()' }],
   connect_failed: [{ label: 'Retry', js: 'refresh()' }, { label: 'Open config.toml', js: 'openConfig()' }],
   wrong_course: [{ label: 'Open config.toml', js: 'openConfig()' }, { label: 'Retry', js: 'refresh()' }],
@@ -1971,6 +1983,7 @@ function doCreateItem(dir,type,name){
   vscode.postMessage({type:"createItem",moduleDir:dir,itemType:type,moduleName:name});
 }
 function openConfig(){vscode.postMessage({type:"openConfig"})}
+function setToken(){vscode.postMessage({type:"setToken"})}
 function convertLayout(){vscode.postMessage({type:"convert"})}
 function boardOp(op){vscode.postMessage({type:"boardOp",op:op})}
 function doSyncModule(mi){

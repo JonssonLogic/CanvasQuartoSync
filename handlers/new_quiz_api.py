@@ -4,8 +4,8 @@ import json
 def resolve_credentials(course=None, content_root=None):
     """Return (api_url, api_token) for the New Quizzes client.
 
-    Same sources as the rest of the sync, in order: env vars and config.toml
-    (via handlers.config), then the canvasapi connection the course was
+    Same sources as the rest of the sync, in order: env vars, the central
+    token file and config.toml (via handlers.config), then the canvasapi connection the course was
     fetched with. Reading only the env vars broke quiz sync for courses that
     keep their credentials in config.toml.
     """
@@ -22,9 +22,8 @@ def resolve_credentials(course=None, content_root=None):
         url = url or getattr(requester, "original_url", None)
         token = token or getattr(requester, "access_token", None)
     if not url or not token:
-        raise NewQuizAPIError(
-            "Canvas credentials not found for New Quizzes. Set CANVAS_API_URL / "
-            "CANVAS_API_TOKEN, or canvas_api_url / canvas_token_path in config.toml.")
+        from handlers.config import missing_credentials_message
+        raise NewQuizAPIError("New Quizzes: " + missing_credentials_message())
     return url, token
 
 

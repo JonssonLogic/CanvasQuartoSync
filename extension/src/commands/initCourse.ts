@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { resolveCqsRoot } from '../python/venvResolver';
+import { hasToken, setCanvasToken } from '../config/canvasToken';
 import { studyGuideTemplate } from '../templates/studyGuide';
 
 // ── Init Course Wizard ───────────────────────────────────────────────
@@ -15,7 +16,7 @@ import { studyGuideTemplate } from '../templates/studyGuide';
 //   3. Enter course code
 //   4. Enter Canvas course ID
 //   5. Enter Canvas API URL
-//   6. Pick token file path
+//   6. Save the Canvas token for this user, if none is saved yet
 //   7. Enter semester
 //   8. Pick language
 //
@@ -83,17 +84,11 @@ export async function initCourse(extensionPath?: string): Promise<void> {
   });
   if (canvasApiUrl === undefined) return;
 
-  // Step 6: Token file path
-  const tokenResult = await vscode.window.showOpenDialog({
-    canSelectFiles: true,
-    canSelectFolders: false,
-    canSelectMany: false,
-    openLabel: 'Select Canvas Token File',
-    title:
-      'Step 6/8 — Select the file containing your Canvas API token (or Cancel to set later)',
-    filters: { 'All files': ['*'] },
-  });
-  const tokenPath = tokenResult?.[0]?.fsPath ?? 'privateCanvasToken';
+  // Step 6: Canvas token, once per user in the CQS folder, never in the
+  // course (#74). Skipped when one is saved already; Cancel sets it later.
+  if (!hasToken()) {
+    await setCanvasToken({ url: canvasApiUrl });
+  }
 
   // Step 7: Semester
   const now = new Date();
@@ -135,7 +130,6 @@ export async function initCourse(extensionPath?: string): Promise<void> {
       `credits = "7.5 ECTS"`,
       `semester = "${semester}"`,
       `canvas_api_url = "${canvasApiUrl}"`,
-      `canvas_token_path = "${tokenPath.replace(/\\/g, '/')}"`,
       `language = "${language}"`,
     ].join('\n');
 

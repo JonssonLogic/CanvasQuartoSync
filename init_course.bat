@@ -69,7 +69,6 @@ if not exist "%COURSE_DIR%config.toml" (
         echo credits = "7.5 ECTS"
         echo semester = "Spring 2026"
         echo canvas_api_url = "https://your-institution.instructure.com/api/v1"
-        echo canvas_token_path = "privateCanvasToken"
         echo language = "english"
     ) > "%COURSE_DIR%config.toml"
     echo  [OK] config.toml

@@ -17,7 +17,7 @@ from handlers.course_layout import load_layout, is_ordered, free_name, append_it
 from handlers.module_structure import fetch_module_structure, pull_published, write_published_synced
 from handlers.module_settings import ModuleRequirements
 from handlers import __version__, full_version
-from handlers.config import get_api_credentials, get_course_id, load_config, course_id_error
+from handlers.config import get_api_credentials, get_course_id, load_config, course_id_error, token_hint, missing_credentials_message, ensure_api_credentials, dead_token_path
 from handlers.drift_detector import check_all_drift, drift_report, forget_synced_file, forget_synced_dir
 from handlers.sync_policy import SyncPolicy, set_policy, get_policy, SOLO, TEAM
 from handlers.team import TeamSync, TeamModeError
@@ -501,11 +501,16 @@ def _print_module_structure(content_root, api_url, api_token, course_id, with_dr
             'No course_id in config.toml.',
             'Open config.toml and set course_id to the number in the Canvas course URL (…/courses/12345).'))
     if not problems and (not api_url or not api_token):
-        missing = 'canvas_api_url' if not api_url else 'a Canvas API token'
-        problems.append(_problem('error', 'no_credentials',
-            f'No {missing}, so Canvas cannot be reached.',
-            'Set canvas_api_url in config.toml, and the token in the CANVAS_API_TOKEN environment '
-            'variable (or canvas_token_path in config.toml).'))
+        if not api_url:
+            problems.append(_problem('error', 'no_credentials',
+                'No canvas_api_url in config.toml, so Canvas cannot be reached.',
+                'Open config.toml and set canvas_api_url to your Canvas address.'))
+        else:
+            dead = dead_token_path(content_root)
+            problems.append(_problem('error', 'no_credentials',
+                (f'config.toml points to a Canvas token at {dead}, which is not on this computer, '
+                 if dead else 'No Canvas API token, ') + 'so Canvas cannot be reached.',
+                token_hint()))
     if not problems:
         try:
             canvas = Canvas(api_url, api_token)
@@ -515,7 +520,7 @@ def _print_module_structure(content_root, api_url, api_token, course_id, with_dr
             if 'Invalid access token' in text or '401' in text:
                 problems.append(_problem('error', 'bad_token',
                     'Canvas refused the API token.',
-                    'Create a new token in Canvas (Account > Settings > New access token) and set CANVAS_API_TOKEN.'))
+                    'Create a new token in Canvas (Account > Settings > New access token). ' + token_hint()))
             elif 'Not Found' in text or '404' in text:
                 problems.append(_problem('error', 'course_not_found',
                     f'Canvas has no course {course_id}, or this token cannot see it.',
@@ -631,8 +636,11 @@ def main():
     if args.module_structure:
         return _print_module_structure(content_root, API_URL, API_TOKEN, course_id, args.with_drift)
 
+    if not API_TOKEN:
+        API_URL, API_TOKEN = ensure_api_credentials(content_root)
+
     if not API_URL or not API_TOKEN:
-         logger.error("[red]Canvas credentials not found.[/red] Set CANVAS_API_URL / CANVAS_API_TOKEN env vars, or provide canvas_api_url / canvas_token_path in config.toml.")
+         logger.error("[red]%s[/red]", missing_credentials_message(content_root))
          return 1
 
     if not course_id:

@@ -341,7 +341,34 @@ def main():
         print("  1. Set course_id and course_name in config.toml")
         print(f"  2. Open {target} in VS Code and start Claude Code")
         print("  3. Check content any time: double-click check_content.bat, or run cqs check")
+        _offer_token()
     return 0
+
+
+def _offer_token():
+    """Ask for the Canvas token when this user has none saved yet (#74).
+
+    The token lives once per user in the CQS folder, never in the course, so
+    a new course does not get a canvas_token_path.
+    """
+    from handlers import token_store
+    if token_store.read_central_token() or os.environ.get("CANVAS_API_TOKEN"):
+        return
+    print(f"\nNo Canvas token saved yet. It goes in {token_store.token_path()}, "
+          "once for all your courses.")
+    if not sys.stdin.isatty():
+        print("Run 'cqs token set' to save it.")
+        return
+    if input("Save it now? [Y/n] ").strip().lower() not in ("", "y", "yes", "j", "ja"):
+        print("Later: run 'cqs token set', or 'Canvas Quarto Sync: Set Canvas Token' in VS Code.")
+        return
+    import getpass
+    token = getpass.getpass("Canvas API token (Canvas: Account > Settings > New access token): ").strip()
+    if not token:
+        print("Nothing saved. Run 'cqs token set' later.")
+        return
+    print(f"Token saved in {token_store.write_central_token(token)}. "
+          "Check it with 'cqs token show' once config.toml has canvas_api_url.")
 
 
 if __name__ == "__main__":

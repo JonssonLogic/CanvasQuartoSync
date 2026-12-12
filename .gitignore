@@ -53,3 +53,5 @@ node_modules/
 
 # Build stamp dev-deploy.ps1 writes into the install
 /BUILD
+# Canvas API token, when CANVAS_QUARTO_SYNC_DIR points at this clone (#74)
+canvas_token

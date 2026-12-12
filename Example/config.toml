@@ -4,7 +4,6 @@ course_code = "TMRK16"
 credits = "7.5 ECTS"
 semester = "Spring 2026"
 canvas_api_url = "https://your-institution.instructure.com"
-canvas_token_path = "path/to/token/file"
 language = "english"
 
 [branding]

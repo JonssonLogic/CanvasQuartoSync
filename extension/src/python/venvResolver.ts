@@ -20,6 +20,15 @@ export function installDir(): string {
   return path.join(dataHome, 'canvasquartosync');
 }
 
+/**
+ * The per-user CQS folder that holds the Canvas token (canvas_token, #74):
+ * CANVAS_QUARTO_SYNC_DIR if set, else the install folder. Keep in step with
+ * central_dir() in handlers/token_store.py.
+ */
+export function centralDir(): string {
+  return process.env.CANVAS_QUARTO_SYNC_DIR || installDir();
+}
+
 /** A dev clone to use instead of the install, as the launchers honour it. */
 function devCloneDir(): string | undefined {
   return process.env.CANVAS_QUARTO_SYNC_DIR || undefined;
