@@ -85,9 +85,20 @@ export function findCourseRoot(filePath: string): string | undefined {
  * Picks the course to work on when the workspace may hold more than one:
  * the course of the open file, else the workspace root if it is a course,
  * else the course folder directly under the root (asking when there are
- * several). Falls back to the workspace root.
+ * several). Falls back to the workspace root. A folder passed in wins.
  */
-export async function resolveCourseRoot(): Promise<string | undefined> {
+export async function resolveCourseRoot(given?: unknown): Promise<string | undefined> {
+  // A caller (a link, a script, another extension) may name the course:
+  // a folder path or a Uri, inside the course or the course folder itself.
+  const named = typeof given === 'string' ? given
+    : given instanceof vscode.Uri && given.scheme === 'file' ? given.fsPath : undefined;
+  if (named) {
+    const root = findCourseRoot(path.join(named, '_'));
+    if (!root) {
+      vscode.window.showErrorMessage(`No config.toml in ${named} or above it: not a course folder.`);
+    }
+    return root;
+  }
   const active = vscode.window.activeTextEditor?.document;
   if (active && active.uri.scheme === 'file') {
     const fromFile = findCourseRoot(active.uri.fsPath);

@@ -71,15 +71,15 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('cqs.purgeCourse', () =>
       purgeCourse(context.extensionPath)
     ),
-    vscode.commands.registerCommand('cqs.openCourseBoard', () =>
-      openCourseBoard(context)
+    vscode.commands.registerCommand('cqs.openCourseBoard', (course?: unknown) =>
+      openCourseBoard(context, course)
     ),
     // The panel's old name. Kept so keybindings and scripts that call it work.
-    vscode.commands.registerCommand('cqs.showModuleStructure', () =>
-      openCourseBoard(context)
+    vscode.commands.registerCommand('cqs.showModuleStructure', (course?: unknown) =>
+      openCourseBoard(context, course)
     ),
-    vscode.commands.registerCommand('cqs.openCalendar', () =>
-      openCalendar(context)
+    vscode.commands.registerCommand('cqs.openCalendar', (course?: unknown) =>
+      openCalendar(context, course)
     ),
     vscode.commands.registerCommand('cqs.publishCalendar', () =>
       publishCalendar(context.extensionPath)

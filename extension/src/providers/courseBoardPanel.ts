@@ -105,13 +105,13 @@ interface StructureData {
   root_rows?: ModuleItem[];
 }
 
-export async function openCourseBoard(context: vscode.ExtensionContext): Promise<void> {
+export async function openCourseBoard(context: vscode.ExtensionContext, course?: unknown): Promise<void> {
   extContext = context;
   const extensionPath = context.extensionPath;
   log.appendLine('[open] called');
 
   // The workspace may be a parent of the course (or of several courses).
-  const root = await resolveCourseRoot();
+  const root = await resolveCourseRoot(course);
   if (!root) return;
   setCourseRoot(root);
   log.appendLine(`[open] course folder: ${root}`);

@@ -59,9 +59,9 @@ const errors = new Map<string, string>();
 
 const log = vscode.window.createOutputChannel('CQS Calendar');
 
-export async function openCalendar(context: vscode.ExtensionContext): Promise<void> {
+export async function openCalendar(context: vscode.ExtensionContext, course?: unknown): Promise<void> {
   ctx = context;
-  const root = await resolveCourseRoot();
+  const root = await resolveCourseRoot(course);
   if (!root) return;
   courseRoot = root;
 
