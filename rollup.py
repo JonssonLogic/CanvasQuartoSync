@@ -70,7 +70,12 @@ def _print_declaration(r):
     logger.info("  target:   %s%s", r['target'],
                 f" (id {r['target_id']})" if r['target_id'] else " [yellow](never synced)[/yellow]")
     logger.info("  requires: %d, pass at score >= %s", len(r['requires']), r['pass_at'])
-    for req in r['requires']:
+    gf = r.get('grade_from')
+    rows = list(r['requires'])
+    if gf:
+        logger.info("  grade from: %s, when its score >= %s", gf['declared_as'], r['grade_pass_at'])
+        rows.append(gf)
+    for req in rows:
         if not req['exists']:
             mark, note = "[red]x[/red]", "[red]file not found[/red]"
         elif req['target_id'] is None:
@@ -97,10 +102,15 @@ def _print_status(r):
         for path, n in sorted(outstanding.items(), key=lambda kv: -kv[1]):
             logger.info("    %-50s %d student(s)", path, n)
     for s in st['to_mark']:
-        logger.info("    [green]+[/green] %s", s['sortable_name'])
+        logger.info("    [green]+[/green] %s%s", s['sortable_name'],
+                    f"  -> {s['grade']}" if s.get('grade') else "")
     for s in st['conflicts']:
-        logger.warning("    [yellow]![/yellow] %s holds a pass but no longer qualifies, "
-                       "leaving untouched", s['sortable_name'])
+        if 'owed' in s:
+            logger.warning("    [yellow]![/yellow] %s holds %s, more than the %s it is owed, "
+                           "leaving untouched", s['sortable_name'], s['holds'], s['owed'])
+        else:
+            logger.warning("    [yellow]![/yellow] %s holds a pass but no longer qualifies, "
+                           "leaving untouched", s['sortable_name'])
 
 
 def main():

@@ -25,7 +25,7 @@ export interface RollupRequirement {
   path: string;
   declared_as: string;
   exists: boolean;
-  target_id: number | null;
+  target_id: number | number[] | null;  // a list for an any-of group
   title: string;
 }
 
@@ -33,6 +33,8 @@ export interface RollupStudent {
   id: number;
   name: string;
   sortable_name: string;
+  /** With grade_from: the grade this student gets. */
+  grade?: string;
 }
 
 export interface RollupStatus {
@@ -50,6 +52,9 @@ export interface Rollup {
   target_id: number | null;
   requires: RollupRequirement[];
   pass_at: number;
+  /** The assignment whose grade the target gets (#77), or null for full marks. */
+  grade_from?: RollupRequirement | null;
+  grade_pass_at?: number;
   grading_type: string | null;
   points: number | null;
   problems: string[];
@@ -259,9 +264,10 @@ export async function handleRollup(extensionPath: string, action: string, target
   }
 
   const n = status.to_mark.length;
-  const shown = status.to_mark.slice(0, 12).map(s => '  ' + s.sortable_name);
+  const shown = status.to_mark.slice(0, 12).map(s => '  ' + s.sortable_name + (s.grade ? `  → ${s.grade}` : ''));
   if (n > shown.length) shown.push(`  …and ${n - shown.length} more`);
-  const what = st.decl.grading_type === 'pass_fail' ? 'complete' : 'with full marks';
+  const what = st.decl.grade_from ? 'with their grade'
+    : st.decl.grading_type === 'pass_fail' ? 'complete' : 'with full marks';
   const button = `Mark ${n} ${what}`;
   const choice = await vscode.window.showWarningMessage(
     `Mark ${n} student${n === 1 ? '' : 's'} ${what} in "${name}"?`,
@@ -313,6 +319,10 @@ function rollupTooltip(st: RollupState): string {
   lines.push('Grade rollup: marks this assignment for every student who has passed all of:');
   for (const r of d.requires) lines.push('  • ' + (r.title || r.declared_as));
   lines.push(`A requirement counts as passed at score ≥ ${d.pass_at}, when complete, or when excused.`);
+  if (d.grade_from) {
+    lines.push(`The grade is taken from ${d.grade_from.title || d.grade_from.declared_as}, `
+      + `once its score is ≥ ${d.grade_pass_at}.`);
+  }
   lines.push('');
   lines.push('Click: who qualifies? Reads Canvas, changes nothing.');
   lines.push('▾  Check setup: offline, are the paths and Canvas ids in place.');
@@ -361,7 +371,7 @@ function renderRequirementTable(d: Rollup): string {
   let h = '<table class="ru-reqs"><tbody>';
   h += '<tr><td>' + (d.target_id ? '&#x2713;' : '&#x26A0;') + '</td><td>Target</td><td>' + fileLink(d.target)
     + '</td><td class="ru-dim">' + (d.target_id ? 'id ' + d.target_id : 'never synced') + '</td></tr>';
-  for (const r of d.requires) {
+  for (const r of [...d.requires, ...(d.grade_from ? [d.grade_from] : [])]) {
     const ok = r.exists && r.target_id != null;
     const note = !r.exists ? 'file not found' : (r.target_id == null ? 'never synced' : 'id ' + r.target_id);
     h += '<tr><td>' + (ok ? '&#x2713;' : '&#x26A0;') + '</td><td>' + esc(r.title || r.declared_as) + '</td><td>'
@@ -390,7 +400,7 @@ function renderStatusLines(st: RollupState, close: string): string {
   }
   if (s.to_mark.length) {
     h += '<button class="ru-btn ru-mark" onclick="rollupAct(this,\'apply\')" title="Asks first, with the list of names">'
-      + 'Mark ' + s.to_mark.length + ' complete</button>';
+      + 'Mark ' + s.to_mark.length + (d.grade_from ? '' : ' complete') + '</button>';
   }
   if (st.checkedAt) {
     const t = st.checkedAt.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });

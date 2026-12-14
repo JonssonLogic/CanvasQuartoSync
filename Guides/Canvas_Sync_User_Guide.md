@@ -789,6 +789,35 @@ canvas:
     points has a *score* of 0 even when the student passed, so the score alone
     would be misleading.
 
+**Graded modules.** Two optional keys cover a module that reports a grade
+(U/3/4/5, A–F) rather than a pass:
+
+```yaml
+---
+title: "Project (LADOK)"
+canvas:
+  type: assignment
+  grading_type: points
+  points: 5
+  submission_types: [none]
+  omit_from_final_grade: true
+  rollup:
+    requires:
+      - [Quiz.qmd, Quiz_retake.qmd]   # a list in the list: any one of these
+    grade_from: Oral_exam.qmd
+    grade_pass_at: 3
+---
+```
+
+*   **A `requires` entry that is itself a list** is met when **any one** of its
+    paths is passed, such as an exam sat at the ordinary sitting or a re-exam.
+*   **`grade_from`** names one assignment whose grade the target gets, instead
+    of full marks: its score on a points target, its grade on any other. A
+    student qualifies when every requirement is met **and** that assignment
+    reaches **`grade_pass_at`** (default: `pass_at`). `--status` lists the grade
+    each student would get. A better result later (a re-exam) raises the target;
+    a target already holding more than it is owed is reported and kept.
+
 **A sync never applies a rollup.** Content sync is routine; writing grades is
 not, so they are separate commands:
 
