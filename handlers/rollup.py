@@ -26,6 +26,18 @@ assignment it governs and travels with it through a rename::
         pass_at: 1
     ---
 
+Two optional forms cover graded modules. A ``requires`` entry that is itself a
+list is met by **any one** of its paths (an exam sat at the ordinary sitting or
+at a re-exam). ``grade_from`` names one assignment whose grade the target gets,
+instead of full marks, once it reaches ``grade_pass_at`` (default ``pass_at``)
+and every requirement is met::
+
+      rollup:
+        requires:
+          - [Quiz.qmd, Quiz_retake.qmd]
+        grade_from: Oral_exam.qmd
+        grade_pass_at: 3
+
 Paths in ``requires`` are relative to the declaring file, the same way links in
 the body are. There is no central registry: a course may declare as many
 rollups as it likes, each in its own target file, and :func:`discover_rollups`
@@ -144,16 +156,14 @@ def discover_rollups(content_root: str) -> list:
                 f"rollup target is type '{ctype}', which Canvas cannot grade")
 
         raw_requires = spec.get('requires') or []
-        if not isinstance(raw_requires, list) or not raw_requires:
+        if not isinstance(raw_requires, list):
             problems.append("rollup.requires must be a non-empty list of paths")
             raw_requires = []
 
         base = os.path.dirname(fpath)
-        requires = []
-        for item in raw_requires:
-            if not isinstance(item, str):
-                problems.append(f"rollup.requires entry is not a path: {item!r}")
-                continue
+
+        def resolve(item):
+            """One path of the declaration, checked and looked up in the sync map."""
             abs_req = os.path.normpath(os.path.join(base, item))
             rel_req = _rel(content_root, abs_req)
             exists = os.path.isfile(abs_req)
@@ -161,18 +171,62 @@ def discover_rollups(content_root: str) -> list:
                 problems.append(f"required file not found: {item}")
             elif os.path.normcase(abs_req) == os.path.normcase(fpath):
                 problems.append(f"rollup requires itself: {item}")
-            requires.append({
+            return {
                 'path': rel_req,
                 'declared_as': item,
                 'exists': exists,
                 'target_id': canvas_id(rel_req),
                 'title': (_read_declaration(abs_req) or ('', {}))[0] if exists else '',
-            })
+            }
+
+        requires = []
+        for item in raw_requires:
+            if isinstance(item, list):
+                # A list inside the list: any one of these will do, such as
+                # an exam sat at the ordinary sitting or at a re-exam.
+                if not item or not all(isinstance(x, str) for x in item):
+                    problems.append(f"rollup.requires group must be a non-empty list of paths: {item!r}")
+                    continue
+                options = [resolve(x) for x in item]
+                requires.append({
+                    'path': ' | '.join(o['path'] for o in options),
+                    'declared_as': ' or '.join(item),
+                    'exists': all(o['exists'] for o in options),
+                    'target_id': ([o['target_id'] for o in options]
+                                  if all(o['target_id'] is not None for o in options) else None),
+                    'title': ' or '.join(o['title'] or o['path'] for o in options),
+                    'any_of': options,
+                })
+                continue
+            if not isinstance(item, str):
+                problems.append(f"rollup.requires entry is not a path: {item!r}")
+                continue
+            requires.append(resolve(item))
 
         pass_at = spec.get('pass_at', 1)
         if not isinstance(pass_at, (int, float)) or isinstance(pass_at, bool):
             problems.append(f"rollup.pass_at must be a number, got {pass_at!r}")
             pass_at = 1
+
+        # grade_from: the target gets this assignment's grade, not full marks.
+        grade_from = None
+        grade_pass_at = spec.get('grade_pass_at', pass_at)
+        raw_grade_from = spec.get('grade_from')
+        if raw_grade_from is not None:
+            if not isinstance(raw_grade_from, str):
+                problems.append(f"rollup.grade_from must be one path, got {raw_grade_from!r}")
+            else:
+                grade_from = resolve(raw_grade_from)
+                if grade_from['exists'] and grade_from['target_id'] is None:
+                    problems.append(f"grade_from has never been synced, so it has no Canvas id: {raw_grade_from}")
+            if not isinstance(grade_pass_at, (int, float)) or isinstance(grade_pass_at, bool):
+                problems.append(f"rollup.grade_pass_at must be a number, got {grade_pass_at!r}")
+                grade_pass_at = pass_at
+        elif 'grade_pass_at' in spec:
+            problems.append("rollup.grade_pass_at only means something with grade_from")
+
+        if not raw_requires and raw_grade_from is None:
+            problems.append("rollup.requires must be a non-empty list of paths")
 
         tid = canvas_id(rel_path)
         if tid is None:
@@ -184,6 +238,8 @@ def discover_rollups(content_root: str) -> list:
             'target_id': tid,
             'requires': requires,
             'pass_at': pass_at,
+            'grade_from': grade_from,
+            'grade_pass_at': grade_pass_at,
             'grading_type': canvas_meta.get('grading_type'),
             'points': canvas_meta.get('points'),
             'problems': problems,
@@ -223,6 +279,16 @@ def _target_passing_grade(rollup, assignment) -> str:
         return str(points)
     # A points assignment worth nothing still needs a mark that reads as done.
     return '1'
+
+
+def _target_is_points(rollup, assignment) -> bool:
+    gtype = rollup.get('grading_type') or getattr(assignment, 'grading_type', None)
+    return gtype in (None, 'points')
+
+
+def _fmt_score(score) -> str:
+    """4.0 -> '4', 3.5 -> '3.5': Canvas reads either, people read the first."""
+    return str(int(score)) if float(score).is_integer() else str(score)
 
 
 def _already_passing(sub, rollup, assignment) -> bool:
@@ -280,30 +346,66 @@ def evaluate_rollup(course, rollup: dict) -> dict:
     assignment = course.get_assignment(rollup['target_id'])
     students = _active_students(course)
 
-    # One paginated call per requirement rather than one per student: five
+    # One paginated call per assignment rather than one per student: five
     # requirements and 120 students is 5 requests, not 600.
     passed_by_student = {uid: set() for uid in students}
     missing = {}
     for req in rollup['requires']:
-        rid = req['target_id']
-        if rid is None:
-            raise RollupConfigError(
-                f"requirement has never been synced, so it has no Canvas id: {req['path']}")
-        for sub in course.get_assignment(rid).get_submissions():
-            if sub.user_id not in passed_by_student:
-                continue
-            if _submission_passed(sub, rollup['pass_at']):
-                passed_by_student[sub.user_id].add(req['path'])
-        n_missing = sum(1 for uid in students
-                        if req['path'] not in passed_by_student[uid])
-        missing[req['path']] = n_missing
+        for option in req.get('any_of') or [req]:
+            rid = option['target_id']
+            if rid is None:
+                raise RollupConfigError(
+                    f"requirement has never been synced, so it has no Canvas id: {option['path']}")
+            for sub in course.get_assignment(rid).get_submissions():
+                if sub.user_id not in passed_by_student:
+                    continue
+                if _submission_passed(sub, rollup['pass_at']):
+                    passed_by_student[sub.user_id].add(req['path'])
+        missing[req['path']] = sum(1 for uid in students
+                                   if req['path'] not in passed_by_student[uid])
 
     needed = {r['path'] for r in rollup['requires']}
     qualifies = {uid for uid in students if needed <= passed_by_student[uid]}
 
+    # grade_from: the grade each qualifying student is owed, from one assignment.
+    source = rollup.get('grade_from')
+    owed = {}
+    if source:
+        if source['target_id'] is None:
+            raise RollupConfigError(
+                f"grade_from has never been synced, so it has no Canvas id: {source['path']}")
+        points_target = _target_is_points(rollup, assignment)
+        for sub in course.get_assignment(source['target_id']).get_submissions():
+            if sub.user_id not in students:
+                continue
+            score = getattr(sub, 'score', None)
+            # An excused source has no grade to copy, so it does not count here.
+            if score is None or score < rollup['grade_pass_at']:
+                continue
+            owed[sub.user_id] = {'score': score,
+                                 'grade': _fmt_score(score) if points_target
+                                 else str(getattr(sub, 'grade', '') or _fmt_score(score))}
+        missing[source['path']] = sum(1 for uid in students if uid not in owed)
+        qualifies &= set(owed)
+
     already, to_mark, conflicts = set(), [], []
     for sub in assignment.get_submissions():
         if sub.user_id not in students:
+            continue
+        if source:
+            score = getattr(sub, 'score', None)
+            if sub.user_id in qualifies:
+                # Only ever raised: at least the owed score counts as marked;
+                # anything above it is a grade someone set, reported and kept.
+                if score is not None and score >= owed[sub.user_id]['score']:
+                    already.add(sub.user_id)
+                    if score > owed[sub.user_id]['score']:
+                        conflicts.append({**students[sub.user_id],
+                                          'holds': getattr(sub, 'grade', None),
+                                          'owed': owed[sub.user_id]['grade']})
+            elif score is not None and score > 0:
+                already.add(sub.user_id)
+                conflicts.append(students[sub.user_id])
             continue
         if _already_passing(sub, rollup, assignment):
             already.add(sub.user_id)
@@ -312,7 +414,10 @@ def evaluate_rollup(course, rollup: dict) -> dict:
 
     for uid in sorted(qualifies, key=lambda u: students[u]['sortable_name']):
         if uid not in already:
-            to_mark.append(students[uid])
+            entry = dict(students[uid])
+            if source:
+                entry['grade'] = owed[uid]['grade']
+            to_mark.append(entry)
 
     result['status'] = {
         'students': len(students),
@@ -360,13 +465,14 @@ def apply_rollup(course, evaluated: dict) -> dict:
             f"{evaluated['name']}: rollup has unresolved problems, refusing to apply")
 
     assignment = course.get_assignment(evaluated['target_id'])
-    grade = _target_passing_grade(evaluated, assignment)
+    # With grade_from every student carries their own grade; None says so.
+    grade = None if evaluated.get('grade_from') else _target_passing_grade(evaluated, assignment)
 
     marked, failed = [], []
     for student in status['to_mark']:
         try:
             sub = assignment.get_submission(student['id'])
-            sub.edit(submission={'posted_grade': grade})
+            sub.edit(submission={'posted_grade': student.get('grade') or grade})
             marked.append(student)
             logger.info("  marked %s", student['sortable_name'])
         except Exception as e:

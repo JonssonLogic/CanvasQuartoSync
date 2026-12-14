@@ -5,6 +5,20 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 
 ## Unreleased
 
+### Rollups for graded modules: any-of requirements and grade_from (#77)
+
+A rollup can now fill a graded module, not only a pass/fail one.
+
+- A `requires` entry that is itself a list is met by **any one** of its paths: a quiz
+  sat at the ordinary exam or at a re-exam, each its own Canvas assignment.
+- `grade_from: <path>` gives the target that assignment's grade instead of full marks,
+  once it reaches `grade_pass_at` (default `pass_at`) and every requirement is met.
+  Example: a project module in LADOK gets the oral exam's grade 3, 4 or 5 for the
+  students who have also passed the quiz.
+- Grades are still only raised: a better result later is written, and a target that
+  already holds more than it is owed is reported as a conflict and kept.
+- `rollup.py --status` (and `--json`) shows the grade each student would get.
+
 ### The Canvas token: one per user, saved once (#74)
 
 The Canvas API token now lives once per user in the CQS folder beside the tool's venv,

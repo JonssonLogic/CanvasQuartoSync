@@ -388,3 +388,138 @@ class TestRestrictToStudents:
         broken = {"name": "x", "status": None}
 
         assert restrict_to_students(broken, [1]) == (broken, [])
+
+
+# ---------------------------------------------------------------------------
+# Graded rollups: any-of requirements and grade_from (#77)
+# ---------------------------------------------------------------------------
+
+QUIZ_IDS = [601, 602]
+ORAL_ID = 700
+
+
+def _graded_dir(tmp_path, extra=""):
+    """A quiz sat twice, an oral graded 0/3/4/5, and a module target of 5 points
+    that takes the oral's grade once either quiz is passed."""
+    mod = tmp_path / "01_Exam"
+    mod.mkdir()
+    for name, title in (("01_Quiz.qmd", "Quiz"), ("02_Quiz_retake.qmd", "Quiz retake"),
+                        ("03_Oral.qmd", "Oral")):
+        (mod / name).write_text(
+            '---\ntitle: "%s"\ncanvas:\n  type: assignment\n  points: 5\n---\n' % title,
+            encoding="utf-8")
+    (mod / "09_Project.qmd").write_text(
+        '---\ntitle: "Project"\ncanvas:\n  type: assignment\n  grading_type: points\n'
+        '  points: 5\n  rollup:\n    requires:\n      - [01_Quiz.qmd, 02_Quiz_retake.qmd]\n'
+        '    grade_from: 03_Oral.qmd\n    grade_pass_at: 3\n%s---\n' % extra,
+        encoding="utf-8")
+    save_sync_map(str(tmp_path), {
+        "01_Exam/01_Quiz.qmd": {"id": QUIZ_IDS[0]},
+        "01_Exam/02_Quiz_retake.qmd": {"id": QUIZ_IDS[1]},
+        "01_Exam/03_Oral.qmd": {"id": ORAL_ID},
+        "01_Exam/09_Project.qmd": {"id": TARGET_ID},
+    })
+    return str(tmp_path)
+
+
+def _graded_course(quiz1, quiz2, oral, target, students=(1, 2, 3, 4)):
+    course = MagicMock()
+    course.get_users.return_value = [
+        SimpleNamespace(id=u, name="Student %d" % u, sortable_name="Student %d" % u)
+        for u in students]
+    assignments = {}
+    for aid, subs in ((QUIZ_IDS[0], quiz1), (QUIZ_IDS[1], quiz2), (ORAL_ID, oral)):
+        a = MagicMock()
+        a.get_submissions.return_value = subs
+        assignments[aid] = a
+    t = MagicMock()
+    t.grading_type = "points"
+    t.points_possible = 5
+    t.get_submissions.return_value = target
+    assignments[TARGET_ID] = t
+    course.get_assignment.side_effect = lambda aid: assignments[aid]
+    course._target = t
+    return course
+
+
+class TestGraded:
+
+    def test_discovery_reads_a_group_and_grade_from(self, tmp_path):
+        r = discover_rollups(_graded_dir(tmp_path))[0]
+        assert not r["problems"]
+        assert len(r["requires"]) == 1
+        assert [o["target_id"] for o in r["requires"][0]["any_of"]] == QUIZ_IDS
+        assert r["grade_from"]["target_id"] == ORAL_ID
+        assert r["grade_pass_at"] == 3
+
+    def test_grade_pass_at_without_grade_from_is_a_problem(self, tmp_path):
+        root = _graded_dir(tmp_path)
+        p = tmp_path / "01_Exam" / "09_Project.qmd"
+        p.write_text(p.read_text(encoding="utf-8").replace("    grade_from: 03_Oral.qmd\n", ""),
+                     encoding="utf-8")
+        assert any("only means something with grade_from" in x
+                   for x in discover_rollups(root)[0]["problems"])
+
+    def test_a_missing_file_in_a_group_is_a_problem(self, tmp_path):
+        root = _graded_dir(tmp_path)
+        (tmp_path / "01_Exam" / "02_Quiz_retake.qmd").unlink()
+        assert any("02_Quiz_retake.qmd" in x for x in discover_rollups(root)[0]["problems"])
+
+    def test_either_sitting_counts_and_the_oral_grade_is_copied(self, tmp_path):
+        r = discover_rollups(_graded_dir(tmp_path))[0]
+        course = _graded_course(
+            quiz1=[_sub(1, "complete", 5), _sub(2, "incomplete", 0), _sub(3, "incomplete", 0)],
+            quiz2=[_sub(2, "complete", 5)],
+            oral=[_sub(1, "4", 4), _sub(2, "5", 5), _sub(3, "5", 5), _sub(4, "3", 3)],
+            target=[])
+        st = evaluate_rollup(course, r)["status"]
+        # 1 passed the first sitting, 2 the retake; 3 and 4 passed no quiz.
+        assert [(s["id"], s["grade"]) for s in st["to_mark"]] == [(1, "4"), (2, "5")]
+        assert st["missing"]["01_Exam/01_Quiz.qmd | 01_Exam/02_Quiz_retake.qmd"] == 2
+
+    def test_a_failed_oral_is_not_copied(self, tmp_path):
+        r = discover_rollups(_graded_dir(tmp_path))[0]
+        course = _graded_course(quiz1=[_sub(1, "complete", 5)], quiz2=[],
+                                oral=[_sub(1, "0", 0)], target=[], students=(1,))
+        st = evaluate_rollup(course, r)["status"]
+        assert st["to_mark"] == []
+        assert st["missing"]["01_Exam/03_Oral.qmd"] == 1
+
+    def test_a_better_oral_raises_the_target(self, tmp_path):
+        r = discover_rollups(_graded_dir(tmp_path))[0]
+        course = _graded_course(quiz1=[_sub(1, "complete", 5)], quiz2=[],
+                                oral=[_sub(1, "5", 5)], target=[_sub(1, "3", 3)], students=(1,))
+        st = evaluate_rollup(course, r)["status"]
+        assert [(s["id"], s["grade"]) for s in st["to_mark"]] == [(1, "5")]
+
+    def test_a_higher_target_is_kept_and_reported(self, tmp_path):
+        r = discover_rollups(_graded_dir(tmp_path))[0]
+        course = _graded_course(quiz1=[_sub(1, "complete", 5)], quiz2=[],
+                                oral=[_sub(1, "3", 3)], target=[_sub(1, "5", 5)], students=(1,))
+        st = evaluate_rollup(course, r)["status"]
+        assert st["to_mark"] == []
+        assert st["already"] == 1
+        assert st["conflicts"][0]["owed"] == "3"
+
+    def test_a_grade_without_qualifying_is_a_conflict(self, tmp_path):
+        r = discover_rollups(_graded_dir(tmp_path))[0]
+        course = _graded_course(quiz1=[], quiz2=[], oral=[_sub(1, "4", 4)],
+                                target=[_sub(1, "4", 4)], students=(1,))
+        st = evaluate_rollup(course, r)["status"]
+        assert [s["id"] for s in st["conflicts"]] == [1]
+
+    def test_apply_writes_each_students_own_grade(self, tmp_path):
+        r = discover_rollups(_graded_dir(tmp_path))[0]
+        course = _graded_course(
+            quiz1=[_sub(1, "complete", 5), _sub(2, "complete", 5)], quiz2=[],
+            oral=[_sub(1, "4", 4), _sub(2, "5", 5)], target=[], students=(1, 2))
+        posted = {}
+
+        def get_submission(uid):
+            sub = MagicMock()
+            sub.edit.side_effect = lambda submission: posted.__setitem__(uid, submission["posted_grade"])
+            return sub
+        course._target.get_submission.side_effect = get_submission
+        out = apply_rollup(course, evaluate_rollup(course, r))
+        assert posted == {1: "4", 2: "5"}
+        assert out["grade"] is None
