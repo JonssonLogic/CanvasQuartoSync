@@ -1124,3 +1124,20 @@ def canvas_file_name(name):
     renamed. Decoding ``filename`` gives the name the file was uploaded with.
     """
     return unquote_plus(name or '')
+
+
+def extract_div_by_id(html, div_id):
+    """The inner HTML of ``<div id="div_id">``, up to its own ``</div>``.
+
+    Nested divs are counted, so a Quarto figure (``<div class="quarto-figure">``)
+    inside the div does not end it early. Returns None when the id is missing.
+    """
+    start = re.search(rf'<div\s+id="{re.escape(div_id)}"[^>]*>', html)
+    if not start:
+        return None
+    depth = 1
+    for tag in re.finditer(r'<(/?)div\b[^>]*>', html[start.end():]):
+        depth += -1 if tag.group(1) else 1
+        if depth == 0:
+            return html[start.end():start.end() + tag.start()].strip()
+    return html[start.end():].strip()

@@ -6,7 +6,7 @@ import re
 import frontmatter
 
 from handlers.base_handler import BaseHandler
-from handlers.content_utils import get_mapped_id, save_mapped_id, parse_module_name, process_content, safe_delete_file, safe_delete_dir, source_unchanged
+from handlers.content_utils import extract_div_by_id, get_mapped_id, save_mapped_id, parse_module_name, process_content, safe_delete_file, safe_delete_dir, source_unchanged
 from handlers.drift_detector import check_drift, classic_quiz_text, store_canvas_hash
 from handlers.fingerprint import source_fingerprint
 from handlers.sync_policy import get_policy
@@ -509,10 +509,9 @@ class QuizHandler(BaseHandler):
 
                 # Step 5: Split by div markers
                 for key in chunk_keys:
-                    pattern = rf'<div\s+id="qchunk-{re.escape(key)}"[^>]*>\s*(.*?)\s*</div>'
-                    match = re.search(pattern, html_body, re.DOTALL)
-                    if match:
-                        rendered_map[key] = match.group(1).strip()
+                    inner = extract_div_by_id(html_body, f"qchunk-{key}")
+                    if inner is not None:
+                        rendered_map[key] = inner
                     else:
                         # Fallback: use processed markdown
                         rendered_map[key] = processed_chunks[key]

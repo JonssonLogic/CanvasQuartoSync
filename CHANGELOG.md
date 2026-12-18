@@ -5,6 +5,12 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 
 ## Unreleased
 
+### Fixed: quiz question text after a figure was dropped (#81)
+
+A quiz question that began with a captioned figure reached Canvas as the figure alone;
+the question text after it was lost. Chunks of the quiz render are now cut out at their
+own closing tag, so a figure inside a question no longer ends it. New and classic quizzes.
+
 ### Rollups for graded modules: any-of requirements and grade_from (#77)
 
 A rollup can now fill a graded module, not only a pass/fail one.
