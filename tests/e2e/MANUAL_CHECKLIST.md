@@ -13,7 +13,8 @@ prints this prompt (with the course URL) at the end. Fixture =
 
 ## Human-only checks
 - [ ] **Course PM (PDF)** (Course Documents module) opens and is a properly
-      formatted PDF — LaTeX, math, and tables look correct on the page.
+      formatted PDF — LaTeX, math, and tables look correct on the page. "The course
+      starts in week 36" stands above *Introduction*, after the cover (#79).
 - [ ] **New Quizzes** open and render in the New Quizzes UI:
       *Beam Bending Concepts*, *Beam Bending Calculations* (numeric + formula
       questions show their values/variables), *Section Properties (JSON)*.

@@ -317,6 +317,7 @@ def seb_quiz_ids(data):
 
 def sitting_problems(s, sync_map=None):
     """``[(level, message)]`` for one sitting: its shape, its quiz, its .seb."""
+    from handlers.exam_settings import load_exam_settings
     from handlers.module_settings import MODULE_SETTINGS_FILE
     p = []
     if s.exam.closed:
@@ -377,6 +378,11 @@ def sitting_problems(s, sync_map=None):
         missing = [k for k in ('time_limit', 'unlock_at', 'lock_at') if not meta.get(k)]
         if missing:
             p.append(('warning', f"the quiz {quiz} has no {', '.join(missing)}."))
+        if 'access_code' not in meta and load_exam_settings(s.root).access_code:
+            p.append(('warning', f"the quiz {quiz} has no access_code, but [exam] access_code in "
+                                 "config.toml asks for one in every sitting. Write one under "
+                                 "canvas:, such as two words and a number, or access_code: \"\" for "
+                                 "none in this sitting. Then sync."))
 
     for extra in s.exam.also_allow:
         if not os.path.isfile(os.path.normpath(os.path.join(s.path, extra))):

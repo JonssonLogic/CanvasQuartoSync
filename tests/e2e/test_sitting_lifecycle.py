@@ -1,4 +1,4 @@
-"""End-to-end: an exam sitting from cqs exam new to cqs exam close (#66, #68).
+"""End-to-end: an exam sitting from cqs exam new to cqs exam close (#66, #68, #80).
 
 Sittings need order files, and the E2E fixture uses NN_ prefixes, so the test
 builds its own small course folder and syncs it into the test course one file
@@ -11,13 +11,15 @@ The lifecycle runs once; each test checks one moment of it.
 
 import os
 import plistlib
+import re
 import sys
 
 import pytest
 
 from handlers.content_utils import load_sync_map
 from handlers.course_layout import load_layout
-from handlers.exam_sitting import course_sitting_problems, find_sittings
+from handlers.exam_sitting import canvas_meta, course_sitting_problems, find_sittings
+from handlers.exam_templates import read_control_word
 from handlers.new_quiz_api import NewQuizAPIClient
 from tests.e2e.canvas_helpers import run_sync
 
@@ -75,6 +77,10 @@ def _cleanup(course, page_ids, file_ids=()):
             a.delete()
 
 
+def _quiz(creds, assignment_id):
+    return NewQuizAPIClient(creds["api_url"], creds["api_token"]).get_quiz(creds["course_id"], assignment_id)
+
+
 def _next_after(course, assignment_id):
     """The item Canvas's Next button under an assignment leads to, from the module
     item sequence the button is drawn from."""
@@ -93,7 +99,7 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
     # replace the fixture course's own.
     (root / "config.toml").write_text(
         f'course_id = {creds["course_id"]}\ncourse_code = "MECH201"\nlanguage = "swedish"\n'
-        'timezone = "Europe/Stockholm"\n[exam]\nlink_page = "Info.qmd"\n'
+        'timezone = "Europe/Stockholm"\n[exam]\naccess_code = true\nlink_page = "Info.qmd"\n'
         '[seb]\nlogin_hosts = ["login.microsoftonline.com"]\n',
         encoding="utf-8")
     (root / "_modules.yml").write_text("# The E2E sitting course\n- Info.qmd\n", encoding="utf-8")
@@ -112,6 +118,8 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
         with open(d / "tentaquiz.qmd", "a", encoding="utf-8") as f:
             f.write("\n" + QUESTION)
         state["token"] = find_sittings(str(root))[0].exam.quit_token
+        state["code"] = canvas_meta(str(d / "tentaquiz.qmd"))["access_code"]
+        state["word"] = read_control_word((d / "kvitto.qmd").read_text(encoding="utf-8"))
         state["check_before"] = course_sitting_problems(str(root), load_layout(str(root)))
 
         # The quiz first, so the start page's links to it and the receipt resolve.
@@ -124,15 +132,15 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
         if icon.get("id"):
             file_ids.append(icon["id"])
         state["ids"] = ids
-        module = _module(canvas_course)
+        module, quiz = _module(canvas_course), _quiz(creds, ids["tentaquiz.qmd"])
         state["synced"] = {
             "module": module,
             "items": list(module.get_module_items()) if module else [],
             "receipt": canvas_course.get_page(ids["kvitto.qmd"]),
             "start": canvas_course.get_page(ids["seb_start.qmd"]),
             "next_after_quiz": _next_after(canvas_course, ids["tentaquiz.qmd"]),
-            "instructions": NewQuizAPIClient(creds["api_url"], creds["api_token"]).get_quiz(
-                creds["course_id"], ids["tentaquiz.qmd"]).get("instructions") or "",
+            "instructions": quiz.get("instructions") or "",
+            "settings": quiz.get("quiz_settings") or {},
         }
 
         # Before cqs exam seb, open refuses: there is no file to download yet.
@@ -179,9 +187,13 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
         _sync(root, creds, "Info.qmd")
         state["info_page_after_close"] = canvas_course.get_page(page_ids[-1])
 
-        # The quiz stays sync-managed: a sync after the close finds it again.
+        # The quiz stays sync-managed: a sync after the close finds it again. This one
+        # also takes the access code away, as the user guide says to.
+        quiz_file = d / "tentaquiz.qmd"
+        quiz_file.write_bytes(re.sub(rb"access_code: \S+", b'access_code: ""', quiz_file.read_bytes()))
         _sync(root, creds, f"{SITTING}/tentaquiz.qmd")
         state["resynced"] = {
+            "settings": _quiz(creds, ids["tentaquiz.qmd"]).get("quiz_settings") or {},
             "quizzes": [a for a in canvas_course.get_assignments(search_term=SITTING) if a.name == SITTING],
             "in_modules": [i for m in canvas_course.get_modules() for i in m.get_module_items()
                            if getattr(i, "content_id", None) == ids["tentaquiz.qmd"]],
@@ -215,6 +227,14 @@ class TestNewAndSync:
     def test_the_quiz_must_be_submitted(self, lifecycle):
         quiz = lifecycle["synced"]["items"][1]
         assert (quiz.completion_requirement or {}).get("type") == "must_submit"
+
+    def test_canvas_wants_the_access_code_in_the_file(self, lifecycle):
+        """[exam] access_code = true (#80). The whole code: Canvas documents no longest
+        length, and a code cut short would keep every student out."""
+        settings = lifecycle["synced"]["settings"]
+        assert re.fullmatch(r"[a-z]+-[a-z]+-\d{3}", lifecycle["code"])
+        assert settings.get("require_student_access_code") is True, settings
+        assert settings.get("student_access_code") == lifecycle["code"], settings
 
     def test_the_receipt_page_has_the_sittings_quit_url(self, lifecycle):
         body = lifecycle["synced"]["receipt"].body
@@ -304,6 +324,12 @@ class TestOpen:
         assert o["module"].published is True
         assert all(i.published for i in o["items"])
 
+    def test_ends_with_the_codes_for_the_supervisor(self, lifecycle):
+        out = lifecycle["open_out"]
+        end = out.partition("For the exam supervisor:")[2]
+        assert lifecycle["code"] in end and lifecycle["word"] in end, out
+        assert "changed since the last sync" not in out
+
 
 class TestClose:
 
@@ -336,6 +362,11 @@ class TestClose:
         assert len(r["quizzes"]) == 1 and str(r["quizzes"][0].id) == quiz_id
         assert str(r["id"]) == quiz_id
         assert r["in_modules"] == []
+
+    def test_an_empty_access_code_takes_it_away(self, lifecycle):
+        settings = lifecycle["resynced"]["settings"]
+        assert settings.get("require_student_access_code") is False, settings
+        assert not settings.get("student_access_code"), settings
 
     def test_cqs_check_has_no_errors(self, lifecycle):
         from validate_content import validate_path

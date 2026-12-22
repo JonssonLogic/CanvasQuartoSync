@@ -17,6 +17,7 @@ from handlers.qmd_preprocessor import (
     _split_frontmatter,
     _parse_yaml_lightweight,
     _load_branding,
+    _parse_preamble,
     _parse_sections,
     _generate_front_page,
     _generate_syllabus_link,
@@ -58,6 +59,11 @@ def preprocess_study_guide(qmd_content: str, config: dict, config_dir: str = '.'
     syllabus_url = _syllabus_url(config)
     if syllabus_url:
         parts.append(_generate_syllabus_link(syllabus_url, labels))
+        parts.append("")
+
+    preamble = _parse_preamble(body)
+    if preamble:
+        parts.append(_process_generic_section(preamble))
         parts.append("")
 
     for heading, content in sections:

@@ -2,13 +2,17 @@
 
     cqs exam new NAME --date D  write a new sitting folder. Local only.
     cqs exam seb [SITTING]      write the sitting's .seb file and put its download
-                                link on the front page. Reads Canvas.
+                                link on the front page, or where [exam] link_page
+                                says. Reads Canvas.
     cqs exam open [SITTING]     publish it on exam day. Writes Canvas.
     cqs exam close [SITTING]    afterwards: delete its pages and module, keep the
                                 quiz outside any module. Writes Canvas.
 
 A sitting is one module folder with an exam: block in its _module.yml: a start
 page, the quiz and a receipt page. See the user guide, "Exam sittings".
+
+What a course wants for every sitting, such as an access code or where the
+download link goes, is set under [exam] in its config.toml.
 """
 
 import argparse
@@ -32,6 +36,21 @@ def _course_setup(root):
     if not course_id:
         raise ExamError("config.toml has no course_id, so there is no course to look in.")
     return load_config(root), course_id
+
+
+def _settings(root, strict=False):
+    """The course's [exam] and [seb] settings (handlers/exam_settings.py).
+
+    Preparing a sitting (``strict``) stops at a setting that cannot be used. On
+    exam day it is only a warning, so a slip in config.toml never stops an exam.
+    """
+    from handlers.exam_settings import load_exam_settings
+    settings = load_exam_settings(root)
+    if strict and settings.errors:
+        raise ExamError("correct config.toml first:\n  - " + "\n  - ".join(settings.errors))
+    for message in settings.errors + settings.unknown:
+        print(f"Warning: config.toml: {message}")
+    return settings
 
 
 def _canvas_course(root, course_id):
@@ -102,7 +121,7 @@ def _login_chain(host):
     return chain
 
 
-def _plan(sitting, root, cfg, course_id, course, sync_map, chain=()):
+def _plan(sitting, root, cfg, settings, course_id, course, sync_map, chain=()):
     """The SebPlan for a sitting, with page names and the New Quizzes host from Canvas,
     and the institution's own Canvas address from Canvas's login ``chain``."""
     from handlers.seb_config import SebPlan, login_aliases
@@ -139,17 +158,13 @@ def _plan(sitting, root, cfg, course_id, course, sync_map, chain=()):
     launch = (getattr(assignment, 'external_tool_tag_attributes', None) or {}).get('url') or ''
     quiz_host = urlsplit(launch).hostname or ''
     host = course._requester.original_url
-    seb_cfg = cfg.get('seb') or {}
-    login_hosts = seb_cfg.get('login_hosts') or []
-    if isinstance(login_hosts, str):
-        login_hosts = [login_hosts]
     return SebPlan(
         host=host, course_id=course_id,
         start_slug=slug(ids['start page']), receipt_slug=slug(ids['receipt page']),
         quiz_id=ids['quiz'], quit_url=quit_url(host, course_id, sitting.exam.quit_token),
         extra_pages=tuple((slug(pid), name) for pid, name in extra_pages),
         extra_quizzes=tuple(extra_quizzes),
-        login_hosts=tuple(str(h).strip() for h in login_hosts if str(h).strip()),
+        login_hosts=settings.hosts,
         canvas_aliases=login_aliases(chain, urlsplit(host).hostname or ''),
         quiz_host=quiz_host, language=_language(cfg))
 
@@ -171,6 +186,7 @@ def cmd_seb(args):
     from handlers.seb_config import build_seb, self_test
     root = os.path.abspath(args.content_path)
     cfg, course_id = _course_setup(root)
+    settings = _settings(root, strict=True)
     sitting = find_sitting(root, args.sitting)
     if sitting.exam.closed:
         raise ExamError(f'"{sitting.dir}" is closed. A closed sitting needs no .seb file.')
@@ -185,7 +201,7 @@ def cmd_seb(args):
     course = _canvas_course(root, course_id)
     host = course._requester.original_url
     chain = _login_chain(host)
-    plan = _plan(sitting, root, cfg, course_id, course, load_sync_map(root), chain or ())
+    plan = _plan(sitting, root, cfg, settings, course_id, course, load_sync_map(root), chain or ())
     results = self_test(plan)
     _print_plan(plan, results)
     failed = [r for r in results if r[1] != r[2]]
@@ -220,10 +236,13 @@ def cmd_seb(args):
         with open(path, 'wb') as f:
             f.write(data)
         print(f"\nWrote {sitting.rel(sitting.exam.seb_file)}.")
-    if _place_link(root, cfg, sitting) or not unchanged:
+    changed, linked = _place_link(root, _language(cfg), settings, sitting)
+    if linked and (changed or not unchanged):
         print("\nSync now: it uploads the file with the page that links it. Students download it "
               "in an\nordinary browser before SEB starts. Once they have their copies, leave the "
               "file as it is.")
+    elif changed:
+        print("\nSync now: until then Canvas still shows the download link.")
     print("Set 'Detect multiple sessions' in the quiz's settings in Canvas by hand: the sync "
           "cannot.")
     return 0
@@ -251,28 +270,44 @@ def _print_login_check(plan, chain):
               "exam.")
 
 
-def _place_link(root, cfg, sitting):
-    """Put the box with the download link on the front page (or [exam] link_page).
-    True if a page changed, so a sync is needed."""
+def _place_link(root, language, settings, sitting):
+    """Put the box with the download link where [exam] link_page says: on the front
+    page, on the page it names, or nowhere if it is false.
+
+    ``(changed, linked)``: a page changed, so a sync is needed; a page links the
+    file, so the sync uploads it.
+    """
     from handlers import seb_link
     from handlers.course_layout import load_layout
     layout = load_layout(root)
-    rel, why = seb_link.link_page(root, layout, cfg)
-    if rel is None:
-        link = f"[{LINK_TEXT[_language(cfg)]}]({sitting.rel(sitting.exam.seb_file)})"
-        print(f"\nThe download link has no page to go on: {why}.\nPut it on a page outside the "
-              "sitting's module that students reach in an ordinary\nbrowser, such as the course "
-              f"start page. For a page at the course root:\n\n  {link}\n\nSet [exam] link_page "
-              "in config.toml to have it put there for you. cqs exam open\nrefuses until a page "
-              "links the file.")
-        return False
+    seb = sitting.rel(sitting.exam.seb_file)
+    rel, why = seb_link.link_page(root, layout, settings.link_page)
+    by_hand = settings.link_page is False
     changed = False
-    for other in seb_link.pages_with_box(root, layout, sitting.dir):
-        if other != rel and seb_link.remove_box(os.path.join(root, other), sitting.dir):
-            print(f"\nTook the download box out of {other}.")
-            changed = True
+    if rel or by_hand:
+        for other in seb_link.pages_with_box(root, layout, sitting.dir):
+            if other != rel and seb_link.remove_box(os.path.join(root, other), sitting.dir):
+                print(f"\nTook the download box out of {other}.")
+                changed = True
+    if rel is None:
+        linking = _pages_linking_seb(root, sitting)
+        if linking and not isinstance(settings.link_page, str):
+            print(f"\n{', '.join(linking)} links the file: the sync uploads it with the page.")
+        elif by_hand:
+            print(f"\nNo page gets the download link: {why}.\nHand out {seb} yourself.\n"
+                  "Students need it before SEB starts. Once they have their copies, leave the "
+                  "file as it is.")
+        else:
+            print(f"\nThe download link has no page to go on: {why}.\nDo one of these, or cqs "
+                  "exam open refuses:\n"
+                  "  - Name a page as link_page under [exam] in config.toml, one outside the "
+                  "sitting that\n    students reach in an ordinary browser, and run this again.\n"
+                  "  - Put the link on such a page yourself, and sync. For a page at the course "
+                  f"root:\n      [{LINK_TEXT[language]}]({seb})\n"
+                  "  - Hand out the file some other way, and set link_page = false under [exam].")
+        return changed, bool(linking)
     path = os.path.join(root, rel)
-    box = seb_link.box_lines(_language(cfg), sitting.dir, sitting.name,
+    box = seb_link.box_lines(language, sitting.dir, sitting.name,
                              seb_link.link_from(path, sitting.seb_path))
     result = seb_link.put_box(path, sitting.dir, box)
     if result == 'unchanged':
@@ -281,24 +316,29 @@ def _place_link(root, cfg, sitting):
         verb = ("Put a box with the download link at the top of" if result == 'added'
                 else "Updated the download box in")
         print(f"\n{verb} {rel} ({why}). cqs exam close takes it out.")
+        if result == 'added' and settings.link_page is True:
+            print("For another page, or to hand out the file some other way: link_page under "
+                  "[exam] in config.toml.")
         changed = True
-    return changed
+    return changed, True
 
 
 # ---------------------------------------------------------------------------
 # cqs exam new
 # ---------------------------------------------------------------------------
 
-_TIME_RE = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
 _DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
-# Settings a new sitting never takes from an earlier one.
-_NOT_COPIED = ('title', 'unlock_at', 'lock_at', 'due_at', 'published', 'completion_requirement')
+# Settings a new sitting never takes from an earlier one. Students know the earlier
+# access code, so the new sitting gets its own.
+_NOT_COPIED = ('title', 'unlock_at', 'lock_at', 'due_at', 'published', 'completion_requirement',
+               'access_code')
 
 
 def _time(value, what):
+    from handlers.exam_settings import TIME_RE
     if value is None:
         return None
-    m = _TIME_RE.match(str(value).strip())
+    m = TIME_RE.match(str(value).strip())
     if not m:
         raise ExamError(f"{what}: expected a time such as 08:00, got {value!r}")
     return f"{int(m.group(1)):02d}:{m.group(2)}"
@@ -317,12 +357,13 @@ def _safe_file_part(text):
 
 def _quiz_text(language, meta, body):
     import yaml
-    from handlers.exam_templates import QUIZ_HEADER
+    from handlers.exam_templates import ACCESS_CODE_NOTE, QUIZ_HEADER
     block = yaml.safe_dump({'canvas': meta}, sort_keys=False, allow_unicode=True,
                            default_flow_style=False, width=4096)   # instructions on one line
     # Dates quoted, as authors write them: unquoted they read as text anyway, but
     # look like something YAML might turn into a date.
     block = re.sub(r'^(\s*\w+_at: )([^\'"\n]+)$', r'\1"\2"', block, flags=re.M)
+    block = re.sub(r"^(\s*access_code: [^'\n]+)$", rf'\1   # {ACCESS_CODE_NOTE[language]}', block, flags=re.M)
     return f"---\n{QUIZ_HEADER[language]}{block}---\n" + (body if body else "")
 
 
@@ -335,7 +376,7 @@ def cmd_new(args):
         raise ExamError(f"exam sittings need the course to use order files ({MODULES_FILE}): "
                         "closing a sitting lists its quiz there. Convert with: cqs migrate")
     cfg = load_config(root)
-    exam_cfg = cfg.get('exam') or {}
+    settings = _settings(root, strict=True)
     language = _language(cfg)
 
     name = args.name.strip()
@@ -365,9 +406,9 @@ def cmd_new(args):
 
     # The command's own option, then the sitting copied from, then config.toml.
     start = _time(args.start, '--start') or _time_of(earlier_meta.get('unlock_at')) \
-        or _time(exam_cfg.get('start'), '[exam] start')
+        or _time(settings.start, '[exam] start')
     end = _time(args.end, '--end') or _time_of(earlier_meta.get('lock_at')) \
-        or _time(exam_cfg.get('end'), '[exam] end')
+        or _time(settings.end, '[exam] end')
 
     meta = {'type': 'new_quiz', 'title': name, 'published': False}
     for key, value in earlier_meta.items():
@@ -387,9 +428,17 @@ def cmd_new(args):
         meta['unlock_at'] = f"{args.date}T{start}"
     if args.date and end:
         meta['lock_at'] = f"{args.date}T{end}"
+    earlier_code, wants_code = earlier_meta.get('access_code'), args.access_code
+    if wants_code is None:
+        wants_code = earlier_code or settings.access_code
+    if wants_code:
+        meta['access_code'] = t.access_code(language, unlike=earlier_code)
+    elif settings.access_code:
+        meta['access_code'] = ''            # chosen for this sitting, so cqs check says nothing
     for key in ('ip_filter', 'calculator_type'):
-        if key in exam_cfg and key not in meta:
-            meta[key] = exam_cfg[key]
+        value = getattr(settings, key)
+        if value and key not in meta:
+            meta[key] = value
     meta.setdefault('result_view', {'restricted': True})
     meta.setdefault('instructions', t.QUIZ_INSTRUCTIONS[language])
     kind = args.kind or ('re-exam' if earlier else 'exam')
@@ -398,8 +447,8 @@ def cmd_new(args):
     meta['completion_requirement'] = 'must_submit'
 
     start_file, quiz_file, receipt_file = t.FILE_NAMES[language]
-    code = str(exam_cfg.get('file_prefix') or cfg.get('course_code') or 'exam')
-    seb_file = f"{_safe_file_part(code)}-{_safe_file_part(name)}.seb"
+    prefix = str(settings.file_prefix or cfg.get('course_code') or 'exam')
+    seb_file = f"{_safe_file_part(prefix)}-{_safe_file_part(name)}.seb"
     word = t.control_word(language)
     also_allow = list(earlier.exam.also_allow) if earlier else []
 
@@ -421,7 +470,9 @@ def cmd_new(args):
     print(f'Wrote "{name}/", {"an" if kind == "exam" else "a"} {kind} sitting:')
     print(f"  {start_file:<16} the start page, which SEB opens first")
     print(f"  {quiz_file:<16} the quiz" + (", with the questions copied" if body else
-                                           ": write the questions here"))
+                                           ": write the questions here")
+          + (f". Access code: {meta['access_code']} (for the exam supervisor)"
+             if meta.get('access_code') else ""))
     print(f"  {receipt_file:<16} the receipt page. Control word: {word} (for the exam supervisor)")
     print(f"  {'_module.yml':<16} sequential order and the exam: block")
     print(f"  {t.HOME_ICON}  SEB's home button, shown on the start page and in the quiz")
@@ -433,6 +484,9 @@ def cmd_new(args):
     if 'ip_filter' not in meta:
         print(f"No ip_filter: set one in {quiz_file}, or [exam] ip_filter in config.toml for "
               f"every sitting.")
+    if 'access_code' not in meta and args.access_code is None and settings.access_code is None:
+        print(f"No access code: set access_code in {quiz_file}, or [exam] access_code = true in "
+              "config.toml for\na random one in every new sitting.")
     print("\nNext:\n"
           f"  1. Write the questions, then: cqs check\n"
           f"  2. Sync. Everything is unpublished, so students see nothing yet.\n"
@@ -461,11 +515,6 @@ def _find_module(course, sitting):
         raise ExamError(f'{len(hits)} modules in Canvas are called "{sitting.name}". Rename or '
                         "delete the extra ones first.")
     return hits[0] if hits else None
-
-
-def _links_seb(root, sitting):
-    """Does any file the sync includes link this sitting's .seb?"""
-    return bool(_pages_linking_seb(root, sitting))
 
 
 def _pages_linking_seb(root, sitting):
@@ -498,10 +547,30 @@ def _seb_uploaded(root, sitting, sync_map):
             and entry.get('source_hash') == file_fingerprint(sitting.seb_path))
 
 
+def _print_for_supervisor(sitting, unsynced):
+    """The two codes on the supervisor's sheet. On exam day this is where the teacher looks."""
+    from handlers.exam_sitting import canvas_meta
+    from handlers.exam_templates import read_control_word
+    code = canvas_meta(sitting.file(sitting.quiz)).get('access_code')
+    with open(sitting.file(sitting.receipt_page), 'r', encoding='utf-8') as f:
+        word = read_control_word(f.read())
+    if code or word:
+        print("\nFor the exam supervisor:")
+    if code:
+        print(f"  Access code:  {code}\n    Write it on the board when the exam starts, and leave it "
+              "there: a student who has to start\n    SEB again may be asked for it again.")
+    if word:
+        print(f"  Control word: {word}\n    The receipt page shows it once a student has submitted.")
+    if unsynced:
+        print(f"\nWarning: changed since the last sync: {', '.join(unsynced)}. Canvas still has the "
+              "earlier\nversion, so sync now. The codes above are the ones in the files.")
+
+
 def cmd_open(args):
-    from handlers.module_structure import write_published_synced
+    from handlers.module_structure import _local_changed, write_published_synced
     root = os.path.abspath(args.content_path)
     _, course_id = _course_setup(root)
+    settings = _settings(root)
     sitting = _open_sitting(root, args.sitting)
     sync_map = load_sync_map(root)
     problems = sitting_problems(sitting, sync_map)
@@ -511,22 +580,30 @@ def cmd_open(args):
     if mapped_id(sync_map, sitting.rel(sitting.quiz)) is None:
         raise ExamError(f'"{sitting.dir}" has not been synced yet. Sync first.')
     seb = sitting.rel(sitting.exam.seb_file)
+    linking = _pages_linking_seb(root, sitting) if seb else []
+    handed_out = settings.link_page is False and not linking
     if not args.force:
+        if not seb:
+            raise ExamError(f"exam: seb_file is not set in {sitting.dir}/_module.yml, so students "
+                            "have no file to start SEB with. (--force to open anyway)")
         if not os.path.isfile(sitting.seb_path):
             raise ExamError(f"{seb} does not exist, so students have no file to start SEB with. "
                             f"Make it first: cqs exam seb \"{sitting.dir}\" (or --force to open "
                             "without it)")
-        if not _links_seb(root, sitting):
+        if not linking and not handed_out:
             raise ExamError(f"no page the sync includes links {seb}, so students cannot download "
                             f"it. cqs exam seb \"{sitting.dir}\" puts the link on the course's "
-                            "front page (or [exam] link_page), then sync. (--force to open "
-                            "anyway)")
-        if not _seb_uploaded(root, sitting, sync_map):
+                            "front page (or [exam] link_page), then sync. If you hand out the file "
+                            "some other way, set link_page = false under [exam] in config.toml. "
+                            "(--force to open anyway)")
+        if linking and not _seb_uploaded(root, sitting, sync_map):
             raise ExamError(f"{seb} is not in Canvas yet, or has changed since it was uploaded, "
                             "so students would download an old file or none. Sync first. "
                             "(--force to open anyway)")
     for level, message in problems:
         print(f"Warning: {message}")
+    items = (sitting.start_page, sitting.quiz, sitting.receipt_page)
+    unsynced = [n for n in items if _local_changed(root, sitting.rel(n), sync_map.get(sitting.rel(n)))]
 
     course = _canvas_course(root, course_id)
     module = _find_module(course, sitting)
@@ -542,7 +619,7 @@ def cmd_open(args):
             done.append(f'"{item.title}"')
     # Canvas already has these published, so a file that was in sync stays in sync:
     # otherwise the next sync, perhaps during the exam, would send all three again.
-    for name in (sitting.start_page, sitting.quiz, sitting.receipt_page):
+    for name in items:
         why = write_published_synced(root, sitting.rel(name), True)
         if why:
             print(f"Warning: {sitting.rel(name)} still says unpublished: {why}")
@@ -551,6 +628,10 @@ def cmd_open(args):
     print("\nCheck in Canvas that 'Detect multiple sessions' is on in the quiz's settings: the "
           "sync cannot set it.\nThe receipt page shows as locked in Student View until the quiz "
           "is submitted.")
+    if handed_out and seb:
+        print(f"\nNo page links {seb}, since link_page is false in config.toml: make sure\nevery "
+              "student has the file.")
+    _print_for_supervisor(sitting, unsynced)
     return 0
 
 
@@ -635,6 +716,7 @@ def cmd_close(args):
     from handlers.module_settings import MODULE_SETTINGS_FILE
     root = os.path.abspath(args.content_path)
     _, course_id = _course_setup(root)
+    settings = _settings(root)
     sitting = _open_sitting(root, args.sitting)
     quiz, start, receipt = sitting.quiz, sitting.start_page, sitting.receipt_page
     if not quiz:
@@ -710,6 +792,9 @@ def cmd_close(args):
     if unboxed or linking:
         print(f"Then sync. Until you do, Canvas still shows the download link. The sync also "
               f"deletes\n{sitting.exam.seb_file} from Canvas's files once no page links it.")
+    elif settings.link_page is False and sitting.seb_path:
+        print(f"\nYou handed out {sitting.exam.seb_file} yourself: take it away from where students "
+              "get it, so no one\nstarts SEB with it again.")
     print("\nBefore releasing the results, open every attempt's log in Canvas (the quiz's "
           "Moderate page, View log).\nCanvas does not check that the quiz was taken in SEB: a "
           "session in another browser than SEB\nmeans it was opened outside it, and a second "
@@ -738,6 +823,10 @@ def main():
                    help="Copy the quiz settings of an earlier sitting")
     p.add_argument('--with-questions', action='store_true',
                    help='With --from: copy its questions too')
+    p.add_argument('--access-code', action=argparse.BooleanOptionalAction,
+                   help='Give the quiz a random access code, which the supervisor gives out when '
+                        'the exam starts. Default: as the sitting copied from, then [exam] '
+                        'access_code in config.toml, then none')
     p.set_defaults(func=cmd_new)
 
     p = sub.add_parser('seb',help="Write the sitting's .seb file. Reads Canvas.")
@@ -766,7 +855,11 @@ def main():
     p.set_defaults(func=cmd_close)
 
     args = parser.parse_args()
+    from handlers.config import config_error
     try:
+        why = config_error(args.content_path)
+        if why:
+            raise ExamError(why)
         return args.func(args)
     except ExamError as e:
         print(f"cqs exam: {e}", file=sys.stderr)

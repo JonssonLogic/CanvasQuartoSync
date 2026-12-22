@@ -296,7 +296,75 @@ class TestCommand:
         root, _ = course
         assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
         out = capsys.readouterr().out
-        assert "has no page to go on" in out and "open\nrefuses" in out
+        assert "has no page to go on" in out and "cqs exam open refuses" in out
+        assert f"[Ladda ned tentafilen]({SITTING}/GM-Tentamen.seb)" in out and "Sync now" not in out
+        assert "link_page = false" in out                       # the third way to do it
+
+    def _exam_config(self, root, line):
+        from handlers import config
+        text = (root / "config.toml").read_text(encoding="utf-8").partition("[exam]")[0]
+        (root / "config.toml").write_text(f"{text}[exam]\n{line}\n", encoding="utf-8")
+        config._config_cache.clear()
+
+    def _front_page(self, root, body="Välkommen."):
+        start = root / "Start.qmd"
+        start.write_text('---\ntitle: "Start"\ncanvas:\n  type: page\n  front_page: true\n---\n\n'
+                         f'{body}\n', encoding="utf-8")
+        return start
+
+    def test_link_page_false_leaves_the_front_page_alone(self, course, monkeypatch, capsys):
+        """#79: teachers choose how students get the file."""
+        root, d = course
+        start = self._front_page(root)
+        before = start.read_text(encoding="utf-8")
+        self._exam_config(root, "link_page = false")
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
+        assert (d / "GM-Tentamen.seb").exists() and start.read_text(encoding="utf-8") == before
+        out = capsys.readouterr().out
+        assert "link_page is false in config.toml" in out and f"Hand out {SITTING}/GM-Tentamen.seb" in out
+        assert "Sync now" not in out                            # nothing for the sync to send
+
+    def test_link_page_false_takes_out_a_box_put_there_before(self, course, monkeypatch, capsys):
+        root, _ = course
+        start = self._front_page(root)
+        before = start.read_text(encoding="utf-8")
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
+        assert "link_page under [exam] in config.toml" in capsys.readouterr().out    # how to choose
+        self._exam_config(root, "link_page = false")
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
+        assert start.read_text(encoding="utf-8") == before
+        out = capsys.readouterr().out
+        assert "Took the download box out of Start.qmd" in out
+        assert "until then Canvas still shows the download link" in out
+
+    def test_link_page_false_with_a_link_of_the_teachers_own(self, course, monkeypatch, capsys):
+        root, _ = course
+        start = self._front_page(root, f"[Tentafilen]({SITTING}/GM-Tentamen.seb)")
+        before = start.read_text(encoding="utf-8")
+        self._exam_config(root, "link_page = false")
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
+        assert start.read_text(encoding="utf-8") == before
+        out = capsys.readouterr().out
+        assert "Start.qmd links the file" in out and "Sync now" in out and "Hand out" not in out
+
+    def test_a_link_page_that_does_not_exist_moves_nothing(self, course, monkeypatch, capsys):
+        """A slip in the path must not take the only link away."""
+        from handlers.seb_link import begin_line
+        root, _ = course
+        start = self._front_page(root)
+        _run(monkeypatch, str(root), "seb", "--no-password")
+        self._exam_config(root, 'link_page = "Inof.qmd"')
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 0
+        assert "[exam] link_page is Inof.qmd, which is not a page" in capsys.readouterr().out
+        assert begin_line(SITTING) in start.read_text(encoding="utf-8")
+
+    def test_a_setting_that_cannot_be_used_stops_it(self, course, monkeypatch, capsys):
+        root, d = course
+        self._front_page(root)
+        self._exam_config(root, 'link_page = "no"\naccess_code = "no"')
+        assert _run(monkeypatch, str(root), "seb", "--no-password") == 2
+        assert "[exam] access_code: expected true" in capsys.readouterr().err
+        assert not (d / "GM-Tentamen.seb").exists()
 
     def test_cqs_check_is_then_satisfied(self, course, monkeypatch):
         from handlers.content_utils import load_sync_map

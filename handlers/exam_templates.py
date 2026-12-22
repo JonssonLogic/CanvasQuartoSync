@@ -7,6 +7,7 @@ it to the exam supervisor, who ticks them off as done, before quitting SEB.
 """
 
 import os
+import re
 import secrets
 
 FILE_NAMES = {
@@ -48,6 +49,52 @@ def control_word(language):
     return f"{secrets.choice(_WORDS[language])} {secrets.randbelow(90) + 10}"
 
 
+# Words for the access code, from mechanical engineering (#80). Students type the code,
+# some on a foreign keyboard, so only the letters a to z, and no two words that are easily
+# mixed up. None that would be a bad omen in an exam room, such as "brott" or "stress".
+_CODE_WORDS = {
+    'swedish': (
+        'axel', 'balk', 'borr', 'bricka', 'brons', 'bult', 'cylinder', 'densitet', 'drev',
+        'effekt', 'energi', 'fackverk', 'friktion', 'gjutform', 'hydraulik', 'hylsa', 'impuls',
+        'kedja', 'kolv', 'konsol', 'koppling', 'kraft', 'kugghjul', 'kullager', 'legering',
+        'moment', 'motor', 'mutter', 'packning', 'propeller', 'pump', 'remskiva', 'resonans',
+        'ritning', 'skruv', 'spak', 'spindel', 'svarv', 'svets', 'talja', 'titan', 'tolerans',
+        'torsion', 'turbin', 'ventil', 'verktyg', 'vevstake', 'vibration', 'vinsch',
+    ),
+    'english': (
+        'alloy', 'beam', 'bearing', 'bolt', 'bracket', 'bronze', 'chain', 'clutch', 'coupling',
+        'crank', 'cylinder', 'density', 'drill', 'energy', 'flange', 'friction', 'gasket',
+        'gear', 'hinge', 'impulse', 'lathe', 'lever', 'momentum', 'motor', 'nozzle', 'piston',
+        'propeller', 'pulley', 'pump', 'resonance', 'rivet', 'shaft', 'spindle', 'spring',
+        'sprocket', 'titanium', 'tolerance', 'torque', 'torsion', 'truss', 'turbine', 'valve',
+        'washer', 'weld', 'winch',
+    ),
+}
+
+
+def access_code(language, unlike=None):
+    """The code that opens the quiz, such as ``kugghjul-moment-538``: easy to read out, to
+    write on a board and to type, and not to be mistaken for the control word (#80).
+
+    No word from ``unlike``, the code of the sitting this one is copied from: students
+    know that one.
+    """
+    known = str(unlike).split('-')
+    words = [w for w in _CODE_WORDS[language] if w not in known]
+    first, second = secrets.SystemRandom().sample(words, 2)
+    return f"{first}-{second}-{secrets.randbelow(900) + 100}"
+
+
+# Written after the code in the quiz's frontmatter, where a teacher who wants an exam
+# without one would edit it.
+ACCESS_CODE_NOTE = {
+    'swedish': 'tentavakten ger ut koden. Tenta utan kod: skriv "" här, för om raden tas '
+               'bort har Canvas kvar koden',
+    'english': 'the exam supervisor gives it out. For an exam without a code write "" here: '
+               'if the line is deleted, Canvas keeps the code',
+}
+
+
 def quit_token():
     """Ten random lowercase letters and digits: this sitting's quit URL."""
     alphabet = 'abcdefghijkmnpqrstuvwxyz23456789'
@@ -75,9 +122,9 @@ Du är i Safe Exam Browser. Härifrån når du bara tentan och sidan för inläm
 ## 1. Öppna tentan
 
 1. Vänta tills tentavakten säger att tentan börjar. Öppna sedan [tentan]({quiz}).
-2. Frågar Canvas efter en kod: skriv koden som tentavakten ger dig och tryck på
-   *Lämna in*. Den knappen skickar bara koden och öppnar tentan. Den lämnar inte in
-   tentan.
+2. Frågar Canvas efter en kod: skriv koden som tentavakten ger dig, precis som den är
+   skriven, och tryck på *Lämna in*. Den knappen skickar bara koden och öppnar tentan.
+   Den lämnar inte in tentan.
 3. När du är klar: lämna in tentan och bekräfta.
 
 ## 2. Jag har lämnat in
@@ -109,9 +156,9 @@ submitted exam.
 ## 1. Open the exam
 
 1. Wait until the exam supervisor says the exam has started. Then open [the exam]({quiz}).
-2. If Canvas asks for a code, type the code the exam supervisor gives you and press
-   *Submit*. That button only sends the code and opens the exam. It does not submit the
-   exam.
+2. If Canvas asks for a code, type the code the exam supervisor gives you, exactly as it
+   is written, and press *Submit*. That button only sends the code and opens the exam. It
+   does not submit the exam.
 3. When you are done, submit the exam and confirm.
 
 ## 2. I have submitted
@@ -128,6 +175,15 @@ submitted exam.
 Raise your hand. Do not restart the computer yourself: after a restart you must log in
 again.
 """
+
+
+_WORD_BOX_RE = re.compile(r'^:::+[ \t]*\{style=[^\n]*\}[ \t]*\n\s*(\S[^\n]*?)[ \t]*\n\s*:::', re.M)
+
+
+def read_control_word(text):
+    """The control word on a receipt page written by ``receipt_page``, or None."""
+    m = _WORD_BOX_RE.search(text)
+    return m.group(1) if m else None
 
 
 def receipt_page(language, name, word):

@@ -138,6 +138,8 @@ graphics/                 not listed in _modules.yml, so never a module
   `cqs exam seb` puts a box with the `.seb` download link on the front page, between two
   `<!-- cqs exam seb: ... -->` comment lines; leave the box and its comments as they are,
   since `cqs exam close` finds them by those lines and takes the box out.
+  What the teacher wants for every sitting, such as a random access code or no box on the
+  front page, is set under `[exam]` in `config.toml`: see the same reference.
 
 ### `NN_` prefixes (older courses)
 
