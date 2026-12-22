@@ -1071,6 +1071,23 @@ def _check_sittings(root, layout):
     return reports
 
 
+def _check_exam_settings(root, layout):
+    """The [exam] and [seb] settings in config.toml, which is not a content file (#79, #80)."""
+    from handlers.exam_settings import load_exam_settings
+    from handlers.seb_link import link_page
+    report = FileReport(path=os.path.join(root, "config.toml"), kind="exam settings")
+    settings = load_exam_settings(root)
+    for message in settings.errors:
+        report.error(message)
+    for message in settings.unknown:
+        report.warn(message)
+    if isinstance(settings.link_page, str):
+        page, why = link_page(root, layout, settings.link_page)
+        if page is None:
+            report.warn(why)
+    return [report] if report.issues else []
+
+
 def _layout_ordered(base_path):
     """The course root above ``base_path`` if that course uses order files."""
     root = _guess_content_root(os.path.join(base_path, 'x'))
@@ -1139,12 +1156,19 @@ def validate_path(target, content_root=None):
     """Validate a single file or an entire content directory."""
     target = os.path.abspath(target)
     handlers = build_handlers()
+    one_file = os.path.isfile(target)
+    root = content_root or (_guess_content_root(target) if one_file else target)
 
-    if os.path.isfile(target):
-        root = content_root or _guess_content_root(target)
+    from handlers.config import config_error, course_id_txt_notice
+    why = config_error(root)
+    if why:                                     # the checks below all read it
+        report = FileReport(path=os.path.join(root, "config.toml"), kind="course settings")
+        report.error(f"{why} Nothing else was checked.")
+        return [report]
+
+    if one_file:
         return [validate_file(target, root, handlers)]
 
-    root = content_root or target
     reports = []
     for dirpath, dirnames, filenames in os.walk(target):
         dirnames[:] = [d for d in dirnames if d not in _IGNORED_DIRS]
@@ -1166,8 +1190,8 @@ def validate_path(target, content_root=None):
 
     reports.extend(_check_module_settings(root, layout))
     reports.extend(_check_sittings(root, layout))
+    reports.extend(_check_exam_settings(root, layout))
 
-    from handlers.config import course_id_txt_notice
     notice = course_id_txt_notice(root)
     if notice:
         report = FileReport(path=os.path.join(root, "course_id.txt"), kind="legacy setting")

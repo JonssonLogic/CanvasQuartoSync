@@ -34,7 +34,24 @@ def test_the_box_comes_right_after_the_frontmatter(tmp_path):
     put_box(str(p), KEY, _box())
     text = p.read_text(encoding="utf-8")
     assert text.index("cqs exam seb") < text.index("bild.jpg")
-    assert "\n\n::: {.callout-important}\n## Tentamen 2027-01-15 i Safe Exam Browser\n" in text
+    assert "\n::: {.callout-important}\n## Tentamen 2027-01-15 i Safe Exam Browser\n" in text
+
+
+def test_the_box_is_only_for_the_page_in_canvas():
+    """A study guide is also made into a PDF, where the link would lead nowhere (#79)."""
+    lines = _box()
+    assert lines[2] == ':::: {.content-visible when-format="html"}'
+    assert lines[-4:-2] == [":::", "::::"]
+
+
+def test_a_box_in_an_earlier_form_is_updated_where_it_stands(tmp_path):
+    """Where the teacher moved it: below the first heading, as #79 had to do."""
+    p = tmp_path / "KursPM.qmd"
+    old = [x for x in _box() if not x.startswith("::::")]
+    p.write_text("# Introduktion\n\n" + "\n".join(old) + "\n\nText.\n", encoding="utf-8")
+    assert put_box(str(p), KEY, _box()) == "updated"
+    text = p.read_text(encoding="utf-8")
+    assert text == "# Introduktion\n\n" + "\n".join(_box()) + "\n\nText.\n"
 
 
 def test_put_again_updates_in_place(tmp_path):

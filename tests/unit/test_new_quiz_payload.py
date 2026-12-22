@@ -4,6 +4,8 @@ The New Quizzes API nests display/behavior settings inside ``quiz_settings``,
 with multiple-attempt fields further nested in ``quiz_settings.multiple_attempts``.
 """
 
+import pytest
+
 from handlers.new_quiz_handler import NewQuizHandler
 
 
@@ -153,6 +155,17 @@ class TestClassicParitySettings:
         payload = handler._build_quiz_payload("Q", False, {'access_code': 'secret123'})
         assert _qs(payload)['require_student_access_code'] is True
         assert _qs(payload)['student_access_code'] == 'secret123'
+
+    @pytest.mark.parametrize("empty", ["", None])
+    def test_an_empty_access_code_takes_it_away(self, empty):
+        """It used to require a code that did not exist, so nobody could start (#80)."""
+        payload = handler._build_quiz_payload("Q", False, {'access_code': empty})
+        assert _qs(payload)['require_student_access_code'] is False
+        assert _qs(payload)['student_access_code'] is None
+
+    def test_no_access_code_key_leaves_canvas_as_it_is(self):
+        payload = handler._build_quiz_payload("Q", False, {'time_limit': 60})
+        assert not any('access_code' in k for k in _qs(payload))
 
 
 class TestIpFilter:

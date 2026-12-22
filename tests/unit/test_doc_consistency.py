@@ -12,14 +12,17 @@ If one of these fails you added or renamed a setting. Update all three:
   - Guides/Canvas_Sync_User_Guide.md
 
 Table styling works the same way, with handlers/table_styles.py as the source
-of truth and content_kit/.../recipes.md as the kit's half.
+of truth and content_kit/.../recipes.md as the kit's half. So do the course's own
+exam settings, with handlers/exam_settings.py and content_kit/starter/config.toml.
 """
 
 import os
 import re
+import tomllib
 
 import pytest
 
+from handlers.exam_settings import SETTINGS as EXAM_SETTINGS
 from handlers.exam_sitting import EXAM_KEYS
 from handlers.module_settings import MODULE_KEYS
 from handlers.table_styles import TABLE_FEATURES, TABLE_VALUES
@@ -31,17 +34,19 @@ KIT_REFERENCE = os.path.join(
     PROJECT_ROOT, "content_kit", "skills", "canvas-content", "reference", "frontmatter.md")
 KIT_RECIPES = os.path.join(
     PROJECT_ROOT, "content_kit", "skills", "canvas-content", "reference", "recipes.md")
+KIT_CONFIG = os.path.join(PROJECT_ROOT, "content_kit", "starter", "config.toml")
 USER_GUIDE = os.path.join(PROJECT_ROOT, "Guides", "Canvas_Sync_User_Guide.md")
 
 
 def _schema_keys():
-    """Every canvas.* setting name, including nested blocks, and every
-    _module.yml setting (handlers/module_settings.py)."""
+    """Every canvas.* setting name, including nested blocks, every _module.yml
+    setting (handlers/module_settings.py), and the exam settings in config.toml."""
     keys = set()
     for type_schema in CANVAS_SCHEMA.values():
         keys |= set(type_schema)
     keys |= set(PDF_KEYS) | set(RESULT_VIEW_KEYS) | set(ROLLUP_KEYS)
     keys |= set(MODULE_KEYS) | set(EXAM_KEYS)
+    keys |= {key for table in EXAM_SETTINGS.values() for key in table}
     return keys
 
 
@@ -123,6 +128,35 @@ class TestKitIsShippable:
         reference = blocks[names[0]]
         for name, block in blocks.items():
             assert block == reference, f"{name}.bat lookup differs from {names[0]}.bat"
+
+
+class TestExamSettingsDocumented:
+    """What a teacher can choose for the course's exams is found in two places: the user
+    guide's example, and the starter config.toml, commented out. Both must have every
+    setting, no other, and values that work when they are copied (#79, #80)."""
+
+    @staticmethod
+    def _guide_example():
+        blocks = re.findall(r"^```toml\n(.*?)^```", _read(USER_GUIDE), re.M | re.S)
+        example, = [b for b in blocks if "[exam]" in b]
+        return example
+
+    @staticmethod
+    def _starter_example():
+        """The commented block with each line's "# " taken away, as an editor does."""
+        lines = _read(KIT_CONFIG).splitlines()
+        block = lines[lines.index("# [exam]"):]
+        assert all(line.startswith("# ") for line in block)
+        return "\n".join(line[2:] for line in block)
+
+    @pytest.mark.parametrize("example", ["_guide_example", "_starter_example"])
+    def test_every_setting_with_a_value_that_works(self, example):
+        tables = tomllib.loads(getattr(self, example)())
+        assert {name: set(table) for name, table in tables.items()} \
+            == {name: set(table) for name, table in EXAM_SETTINGS.items()}
+        for name, table in tables.items():
+            for key, value in table.items():
+                assert EXAM_SETTINGS[name][key].usable(value), f"[{name}] {key} = {value!r}"
 
 
 class TestTableStylesDocumented:

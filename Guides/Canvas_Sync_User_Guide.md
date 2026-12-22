@@ -463,24 +463,38 @@ exam:
     the quiz. `--start`/`--end` set
     the times; `--kind re-exam` or `dry-run` (worth 0 points); `--from "Tentamen"` copies an
     earlier sitting's quiz settings, and `--with-questions` its questions too.
+    **An access code is optional.** `--access-code` gives the quiz a random code of two
+    engineering words and a number, such as `kugghjul-moment-538` (`gear-torque-538` in a
+    course in English). It is printed next to the control word. Or set `access_code = true`
+    in `config.toml` (below) to give every new sitting one. The supervisor writes it on the
+    board when the exam starts, so a student who is not in the room cannot open the quiz.
+    Students type it exactly as it is written, in lower case and with the hyphens. A re-exam
+    made with `--from` never gets the exam's code, which students know: if the exam had one,
+    the re-exam gets a new one (`--no-access-code`: none).
 2.  **Write the questions**, then `cqs check`.
 3.  **Sync.** The module, pages and quiz are created unpublished: students see nothing.
 4.  **`cqs exam seb`** writes the `.seb` file into the sitting folder. It reads the pages'
     addresses and the New Quizzes host from Canvas, follows Canvas's login, asks for the
-    quit password, and prints the URL filter with a self-test. Then it puts a box with
-    the download link at the top of the course's **front page** (`canvas.front_page:
-    true`), or of the page `[exam] link_page` names: students download the file in an
-    ordinary browser before SEB starts, so the link must be outside the sitting. Two
+    quit password, and prints the URL filter with a self-test.
+    **You choose how students get the file.** They need it before SEB starts, in an
+    ordinary browser, so a link to it must be outside the sitting. Unless you say
+    otherwise, the command puts a box with the download link at the top of the course's
+    **front page** (`canvas.front_page: true`). With `link_page` in `config.toml` (below)
+    it goes on another page instead, or on none if you hand out the file yourself. Two
     comment lines mark the box, so running the command again changes nothing and
-    `cqs exam close` can take it out. **Sync again**: it uploads the file with the page.
+    `cqs exam close` can take it out. If the page is a study guide, the box is on the page
+    in Canvas but not in the PDF. **Sync again**: it uploads the file with the page.
     Only the password's hash is in the file, so it can be committed, but students can read
     it: use a long password, such as five random words. Once students have their copies,
     leave the file as it is; changing it takes `--force`, and a sync.
 5.  **Exam day: `cqs exam open`** publishes the module and its three items, and writes
     `published: true` into the files. It refuses while students cannot download the
-    `.seb` file: when it is missing, linked from no synced page, or not uploaded as it is
-    now (sync first). `--force` opens anyway. Set *Detect multiple sessions* in the quiz's
-    settings in Canvas by hand: the sync cannot.
+    `.seb` file: when it is missing, linked from no synced page (unless you hand it out
+    yourself, `link_page = false`), or linked but not uploaded as it is now (sync first).
+    `--force` opens anyway. Set *Detect multiple sessions* in the quiz's settings in Canvas
+    by hand: the sync cannot. The command ends with what the supervisor needs, the access
+    code (if there is one) and the control word. Leave the code on the board during the
+    whole exam: a student who has to start SEB again may be asked for it again.
 6.  **Afterwards: `cqs exam close`**, once the quiz's `lock_at` has passed. In Canvas it
     deletes the module and the two pages; the quiz stays, outside any module, with every
     attempt, log and grade. Locally, `_modules.yml` lists the quiz alone
@@ -491,26 +505,46 @@ exam:
     first, and the command asks before deleting.
     **Then check every attempt's log** (the quiz's *Moderate* page, *View log*) before
     releasing the results through its `result_view` and a sync. See below: the log is how
-    an attempt made outside SEB is found.
+    an attempt made outside SEB is found. If Canvas asks students for the access code when
+    they open their results, `access_code: ""` and a sync take it away.
 7.  **Re-exam:** step 1 with `--from`. Remove the link to the old `.seb`; `cqs check` points
     it out.
 
 With a name left out, `seb`, `open` and `close` act on the one open sitting.
 
-**`config.toml` for sittings:**
+**The course's own choices** are set once in its `config.toml`, and hold for every sitting.
+Leave out the ones you don't need:
 
 ```toml
-[exam]                                   # defaults for cqs exam new
-start = "08:00"
+[exam]
+access_code = true                       # a random access code for each new sitting; default: none
+link_page = false                        # how students get the .seb file, see below
+start = "08:00"                          # when the quiz opens and closes
 end = "12:00"
 ip_filter = ["193.10.1.0/24"]            # the exam room's networks
 calculator_type = "scientific"
 file_prefix = "GM"                       # .seb file names; default: course_code
-link_page = "Kursinformation/tentamen.qmd"   # where the download box goes; default: the front page
 
 [seb]
 login_hosts = ["adfs.ju.se", "login.microsoftonline.com"]   # the institution's sign-in
 ```
+
+| `link_page` | How students get the `.seb` file |
+|---|---|
+| not set | A box with the download link at the top of the course's front page |
+| `"Kursinformation/tentamen.qmd"` | The same box on that page (the path from the course folder) |
+| `false` | No box. You hand out the file yourself: in a message, on a USB stick, on the exam room's computers, or with a link you write on a page of your own |
+
+`cqs exam seb` reads `link_page` and `login_hosts` each time you run it. If you change
+`link_page`, run it again: it moves the box, or takes it out.
+
+The other settings are used by `cqs exam new` only. An option on the command wins, then the
+sitting copied with `--from`, then `config.toml`. To change a sitting that exists, edit its
+quiz file and sync. That goes for the access code too: write a code of your own there, or
+`access_code: ""` for none. If you only delete the line, Canvas keeps the code.
+
+`cqs check` reports a setting that is misspelled, has a value that cannot be used, or stands
+in the wrong section. (In a `.toml` file a line belongs to the nearest `[section]` above it.)
 
 `login_hosts` are the hosts the institution's sign-in passes through, such as its ADFS
 or Microsoft's login. Canvas's own login is always let through: `/login*` and `/SAML2/*`
@@ -529,7 +563,7 @@ student in the exam room (inside the IP filter) can open the quiz in an ordinary
 and take it there. Canvas does not check SEB's Config Key or Browser Exam Key either, so a
 student who writes a freer `.seb` file of their own is not stopped. Making this
 impossible would take an exam system that checks SEB's keys on its server, which Canvas
-does not.
+does not. An access code keeps out students who are not in the room, not those who are.
 
 The setup makes such an attempt **visible** instead:
 
@@ -651,6 +685,7 @@ Write a **minimal QMD with only plain markdown** — no LaTeX, no raw HTML, no `
 *   **Syllabus link** (HTML-only) derived from the course code
 *   **JU Canvas CSS** injection (brand colors for headings, links, tables)
 *   **Dual-format tables**: markdown tables for HTML, styled LaTeX longtables for PDF
+*   **Text above the first `#` heading** comes first: after the syllabus link on the page, after the cover in the PDF
 *   **Grading criteria**: a 5-column table (ILO/Fail/3/4/5) becomes collapsible `<details>` cards in HTML
 *   **Teaching staff**: a 4-column table (Name/Role/Image/Link) becomes photo cards in HTML, plain table in PDF
 *   **Research connection**: wrapped in a collapsible `<details>` for HTML
@@ -1181,7 +1216,7 @@ Settings shared by both formats and both engines (specified in `canvas` frontmat
 | `time_limit` | Integer | **Minutes** (Classic) or **Seconds** (New) |
 | `one_question_at_a_time` | Boolean | Show one question at a time |
 | `cant_go_back` | Boolean | Prevent going back (requires `one_question_at_a_time`) |
-| `access_code` | String | Student must enter code to take quiz |
+| `access_code` | String | Student must enter code to take quiz. Removing the key does not remove the code in Canvas; on New Quizzes `access_code: ""` does |
 | `ip_filter` | String or List | Restrict the quiz to IPv4 addresses: single addresses, ranges `a-b`, or CIDR blocks, comma-separated or as a list, e.g. `"193.10.0.1-193.10.255.255"`. Removing the key does not lift the filter in Canvas |
 | `description_file` | String | Path to `.qmd` description (Classic only) |
 | `show_correct_answers` | Boolean | Classic only |

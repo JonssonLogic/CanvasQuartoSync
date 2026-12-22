@@ -180,7 +180,13 @@ def preprocess_study_guide(qmd_content: str, config: dict, config_dir: str = '.'
         parts.append(_generate_syllabus_link(syllabus_url, labels))
         parts.append("")
 
-    # 5. Process each section
+    # 5. What stands above the first heading
+    preamble = _parse_preamble(body)
+    if preamble:
+        parts.append(_process_generic_section(preamble))
+        parts.append("")
+
+    # 6. Process each section
     for heading, content in sections:
         heading_lower = heading.lower().strip()
         # Strip Quarto attributes like {#sec-project} for matching
@@ -260,6 +266,19 @@ def _parse_yaml_lightweight(fm_text: str) -> dict:
 # Section parsing
 # ---------------------------------------------------------------------------
 
+_H1_RE = re.compile(r'^# (.+)$', re.MULTILINE)
+
+
+def _parse_preamble(body: str) -> str:
+    """What stands above the first H1 heading, which _parse_sections leaves out.
+
+    On a course's front page that is where ``cqs exam seb`` puts the box with
+    the download link, and it was dropped without a word (#79).
+    """
+    first = _H1_RE.search(body)
+    return (body[:first.start()] if first else body).strip()
+
+
 def _parse_sections(body: str):
     """Split body into list of (heading, content) tuples by H1 headings."""
     sections = []
@@ -268,7 +287,7 @@ def _parse_sections(body: str):
     current_lines = []
 
     for line in lines:
-        m = re.match(r'^# (.+)$', line)
+        m = _H1_RE.match(line)
         if m:
             if current_heading is not None:
                 sections.append((current_heading, '\n'.join(current_lines).strip()))

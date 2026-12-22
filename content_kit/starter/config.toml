@@ -57,3 +57,19 @@ css = "branding.css"
 # the tables whose caption line names none of its own. Colours go in branding.css.
 # [tables]
 # style = ["striped"]                # options: striped, bordered, sm, hover
+
+# Exams in Safe Exam Browser ('cqs exam new'; see "Exam sittings" in the user guide).
+# Choose here what holds for every exam sitting of the course. All of it is optional.
+# [exam]
+# access_code = true                 # give each new sitting a random access code, which the
+#                                    # supervisor gives out when the exam starts. Default: false
+# link_page = false                  # how students get the .seb file. Default: a box with the
+#                                    # link on the front page. "Info/Exam.qmd": on that page.
+#                                    # false: no box, you hand out the file yourself
+# start = "08:00"                    # when the quiz opens and closes
+# end = "12:00"
+# ip_filter = ["193.10.1.0/24"]      # the exam room's networks
+# calculator_type = "scientific"     # none, basic or scientific
+# file_prefix = "GM"                 # what .seb file names begin with. Default: course_code
+# [seb]
+# login_hosts = ["login.microsoftonline.com"]   # the sites your institution's login uses

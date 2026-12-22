@@ -185,6 +185,111 @@ class TestOpen:
         assert not course.module.published
 
 
+class TestHandedOutByTheTeacher:
+    """#79: [exam] link_page = false, and students get the .seb file some other way."""
+
+    @pytest.fixture
+    def handed_out(self, setup):
+        from handlers import config, dates
+        root, d, course = setup
+        with open(root / "config.toml", "a", encoding="utf-8") as f:
+            f.write("[exam]\nlink_page = false\n")
+        config._config_cache.clear()
+        dates.reset_cache()
+        (root / "Start.qmd").write_text('---\ntitle: "Start"\ncanvas:\n  type: page\n---\n', encoding="utf-8")
+        sync_map = load_sync_map(str(root))
+        del sync_map[f"{SITTING}/GM-Tentamen.seb"]                   # nothing links it: not uploaded
+        save_sync_map(str(root), sync_map)
+        return setup
+
+    def test_open_does_not_ask_for_a_link(self, handed_out, monkeypatch, capsys):
+        root, _, course = handed_out
+        assert _run(monkeypatch, root, "open") == 0
+        assert course.module.published
+        out = capsys.readouterr().out
+        assert f"No page links {SITTING}/GM-Tentamen.seb" in out and "every student has the file" in out
+
+    def test_open_still_needs_the_file(self, handed_out, monkeypatch, capsys):
+        root, d, course = handed_out
+        (d / "GM-Tentamen.seb").unlink()
+        assert _run(monkeypatch, root, "open") == 2
+        assert "does not exist" in capsys.readouterr().err and not course.module.published
+
+    def test_a_link_of_the_teachers_own_must_be_uploaded(self, handed_out, monkeypatch, capsys):
+        root, _, course = handed_out
+        with open(root / "Start.qmd", "a", encoding="utf-8") as f:
+            f.write(f"\n[Tentafilen]({SITTING}/GM-Tentamen.seb)\n")
+        assert _run(monkeypatch, root, "open") == 2
+        assert "not in Canvas yet" in capsys.readouterr().err and not course.module.published
+
+    def test_close_reminds_the_teacher_to_take_the_file_back(self, handed_out, monkeypatch, capsys):
+        root, _, course = handed_out
+        assert _run(monkeypatch, root, "close", "--yes") == 0
+        out = capsys.readouterr().out
+        assert "You handed out GM-Tentamen.seb yourself" in out and "Remove the link" not in out
+
+    def test_without_the_setting_the_refusal_names_it(self, setup, monkeypatch, capsys):
+        root, _, _ = setup
+        (root / "Start.qmd").write_text('---\ntitle: "Start"\ncanvas:\n  type: page\n---\n', encoding="utf-8")
+        assert _run(monkeypatch, root, "open") == 2
+        assert "link_page = false under [exam]" in capsys.readouterr().err
+
+
+class TestForTheSupervisor:
+    """#80: exam day is when the teacher needs the codes, and open is what they run then."""
+
+    def _write(self, root, d, name, text, synced=True):
+        from handlers.module_structure import _current_fingerprint
+        (d / name).write_text(text, encoding="utf-8")
+        sync_map = load_sync_map(str(root))
+        if synced:
+            sync_map[f"{SITTING}/{name}"]["source_hash"] = _current_fingerprint(str(d / name), str(root))
+        save_sync_map(str(root), sync_map)
+
+    def test_open_ends_with_the_two_codes(self, setup, monkeypatch, capsys):
+        from handlers.exam_templates import receipt_page
+        root, d, _ = setup
+        self._write(root, d, "tentaquiz.qmd", PAST_QUIZ.replace(
+            "  allowed_attempts: 1\n", '  allowed_attempts: 1\n  access_code: "4817"   # koden\n'))
+        self._write(root, d, "kvitto.qmd", receipt_page("swedish", SITTING, "HAVSÖRN 47"))
+        assert _run(monkeypatch, root, "open") == 0
+        end = capsys.readouterr().out.partition("For the exam supervisor:")[2]
+        assert "Access code:  4817" in end and "Control word: HAVSÖRN 47" in end
+        assert "Warning" not in end
+
+    def test_a_quiz_without_a_code_and_a_receipt_of_the_teachers_own(self, setup, monkeypatch, capsys):
+        root, _, _ = setup
+        assert _run(monkeypatch, root, "open") == 0
+        assert "supervisor:" not in capsys.readouterr().out
+
+    def test_a_code_changed_after_the_sync_is_a_warning(self, setup, monkeypatch, capsys):
+        """The code on the board would be the file's, and Canvas would want the earlier one."""
+        root, d, course = setup
+        self._write(root, d, "tentaquiz.qmd", PAST_QUIZ)
+        self._write(root, d, "tentaquiz.qmd", PAST_QUIZ.replace(
+            "  allowed_attempts: 1\n", '  allowed_attempts: 1\n  access_code: "4817"\n'), synced=False)
+        assert _run(monkeypatch, root, "open") == 0 and course.module.published
+        out = capsys.readouterr().out
+        assert "changed since the last sync: tentaquiz.qmd" in out and "sync now" in out
+
+    def test_a_slip_in_config_toml_does_not_stop_the_exam(self, setup, monkeypatch, capsys):
+        from handlers import config
+        root, _, course = setup
+        with open(root / "config.toml", "a", encoding="utf-8") as f:
+            f.write('[exam]\naccess_code = "yes"\n')
+        config._config_cache.clear()
+        assert _run(monkeypatch, root, "open") == 0 and course.module.published
+        assert "Warning: config.toml: [exam] access_code: expected true" in capsys.readouterr().out
+
+    def test_a_sitting_without_a_seb_file_name_is_refused_not_a_crash(self, setup, monkeypatch, capsys):
+        root, d, course = setup
+        settings = d / "_module.yml"
+        settings.write_text(settings.read_text(encoding="utf-8").replace("  seb_file: GM-Tentamen.seb\n", ""),
+                            encoding="utf-8")
+        assert _run(monkeypatch, root, "open") == 2
+        assert "seb_file is not set" in capsys.readouterr().err and not course.module.published
+
+
 class TestClose:
 
     def test_dry_run_changes_nothing(self, setup, monkeypatch, capsys):

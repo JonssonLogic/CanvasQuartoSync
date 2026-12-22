@@ -1,5 +1,6 @@
 """cqs exam new: a sitting folder ready for its questions (#68)."""
 
+import re
 import sys
 
 import frontmatter
@@ -140,7 +141,7 @@ class TestNew:
         s = find_sitting(str(course), "Omtenta 1")
         meta = _quiz(course, s.dir).metadata["canvas"]
         assert s.exam.kind == "re-exam"
-        assert meta["title"] == "Omtenta 1 2027-03-20" and meta["access_code"] == "kod"
+        assert meta["title"] == "Omtenta 1 2027-03-20"
         assert meta["unlock_at"] == "2027-03-20T08:15"              # the earlier time, the new day
         assert _quiz(course, s.dir).content.strip() == ""            # questions only on request
         assert s.exam.quit_token != find_sitting(str(course), "Tentamen").exam.quit_token
@@ -177,7 +178,130 @@ class TestNew:
         assert "no unlock_at, lock_at yet" in capsys.readouterr().out
 
 
+class TestAccessCode:
+    """#80: a random code for each sitting, for the teachers who want one."""
+
+    def _set(self, course, line):
+        from handlers import config
+        text = CONFIG.format(lang="swedish").replace("[exam]\n", f"[exam]\n{line}\n")
+        (course / "config.toml").write_text(text, encoding="utf-8")
+        config._config_cache.clear()
+
+    def _code(self, course, folder):
+        return _quiz(course, folder).metadata["canvas"].get("access_code")
+
+    def test_none_unless_asked_for(self, course, monkeypatch, capsys):
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        assert self._code(course, "Tentamen 2027-01-15") is None
+        out = capsys.readouterr().out
+        assert "No access code: set access_code in tentaquiz.qmd, or [exam] access_code = true" in out
+
+    def test_the_option_gives_one(self, course, monkeypatch, capsys):
+        from validate_content import validate_file
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15", "--access-code")
+        code = self._code(course, "Tentamen 2027-01-15")
+        assert re.fullmatch(r"[a-z]+-[a-z]+-[1-9]\d\d", code)        # such as kugghjul-moment-538
+        out = capsys.readouterr().out
+        assert f"Access code: {code} (for the exam supervisor)" in out and "No access code" not in out
+        quiz = course / "Tentamen 2027-01-15" / "tentaquiz.qmd"
+        # How to get rid of it stands next to it: deleting the line is not enough.
+        line, = [x for x in quiz.read_text(encoding="utf-8").splitlines() if "access_code:" in x]
+        assert "Canvas kvar koden" in line
+        assert not any("access_code" in i.message for i in validate_file(str(quiz), str(course)).issues)
+
+    def test_the_setting_gives_every_sitting_its_own(self, course, monkeypatch, capsys):
+        self._set(course, "access_code = true")
+        for day in ("01-15", "03-20"):
+            _new(monkeypatch, course, "Tentamen", "--date", f"2027-{day}")
+        assert self._code(course, "Tentamen 2027-01-15") and self._code(course, "Tentamen 2027-03-20")
+        assert course_sitting_problems(str(course), load_layout(str(course))) == {}
+
+    def test_the_option_wins_over_the_setting(self, course, monkeypatch, capsys):
+        """Chosen for this sitting: no hint, and nothing for cqs check to remark on."""
+        self._set(course, "access_code = true")
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15", "--no-access-code")
+        assert self._code(course, "Tentamen 2027-01-15") == ""
+        assert "ccess code" not in capsys.readouterr().out
+        assert "Canvas kvar koden" not in (
+            course / "Tentamen 2027-01-15" / "tentaquiz.qmd").read_text(encoding="utf-8")
+        assert course_sitting_problems(str(course), load_layout(str(course))) == {}
+
+    def test_a_code_taken_away_by_hand_is_a_choice_too(self, course, monkeypatch):
+        """As the user guide says to: access_code: "" in the quiz file."""
+        self._set(course, "access_code = true")
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        quiz = course / "Tentamen 2027-01-15" / "tentaquiz.qmd"
+        text = quiz.read_text(encoding="utf-8")
+        quiz.write_text(re.sub(r"access_code: \S+", 'access_code: ""', text), encoding="utf-8")
+        assert self._code(course, "Tentamen 2027-01-15") == ""
+        assert course_sitting_problems(str(course), load_layout(str(course))) == {}
+
+    def test_a_course_that_said_no_gets_no_hint(self, course, monkeypatch, capsys):
+        self._set(course, "access_code = false")
+        _new(monkeypatch, course, "Tentamen")
+        assert self._code(course, "Tentamen") is None
+        assert "No access code" not in capsys.readouterr().out
+
+    @pytest.mark.parametrize("option, expected", [((), True), (("--no-access-code",), False)])
+    def test_a_re_exam_never_gets_the_exams_code(self, course, monkeypatch, option, expected):
+        """Students who sat the exam know its code. An exam with one gives a re-exam with
+        a new one, whatever config.toml says, as with its other settings."""
+        _new(monkeypatch, course, "Tentamen", "--access-code")
+        _new(monkeypatch, course, "Omtenta", "--from", "Tentamen", *option)
+        first, second = self._code(course, "Tentamen"), self._code(course, "Omtenta")
+        assert bool(second) is expected and first != second
+
+    def test_a_re_exam_of_an_exam_without_one_follows_the_setting(self, course, monkeypatch):
+        _new(monkeypatch, course, "Tentamen")
+        _new(monkeypatch, course, "Omtenta 1", "--from", "Tentamen")
+        assert self._code(course, "Omtenta 1") is None
+        self._set(course, "access_code = true")
+        _new(monkeypatch, course, "Omtenta 2", "--from", "Tentamen")
+        assert self._code(course, "Omtenta 2")
+
+    @pytest.mark.parametrize("language", ["swedish", "english"])
+    def test_the_words_can_be_typed_on_any_keyboard(self, language):
+        """No å, ä or ö, which a foreign keyboard lacks, and nothing upper case: Canvas
+        may not take KUGGHJUL for kugghjul."""
+        from handlers.exam_templates import _CODE_WORDS
+        words = _CODE_WORDS[language]
+        assert len(words) == len(set(words)) >= 40
+        assert [w for w in words if not re.fullmatch(r"[a-z]{4,9}", w)] == []
+
+    def test_the_words_follow_the_courses_language(self):
+        from handlers import exam_templates as t
+        for language, words in t._CODE_WORDS.items():
+            assert set(t.access_code(language).split("-")[:2]) <= set(words)
+
+    def test_no_word_from_the_earlier_code(self, monkeypatch):
+        """A student who remembers half of the exam's code has nothing."""
+        from handlers import exam_templates as t
+        monkeypatch.setitem(t._CODE_WORDS, "swedish", ("kugghjul", "moment", "axel", "svets"))
+        for _ in range(50):
+            code = t.access_code("swedish", unlike="kugghjul-moment-538")
+            assert set(code.split("-")[:2]) == {"axel", "svets"}
+
+    def test_a_sitting_without_one_is_pointed_out_when_the_course_wants_them(self, course, monkeypatch):
+        """Made before the setting, or by hand: cqs check says so, and only then."""
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        assert course_sitting_problems(str(course), load_layout(str(course))) == {}
+        self._set(course, "access_code = true")
+        (level, message), = course_sitting_problems(
+            str(course), load_layout(str(course)))["Tentamen 2027-01-15/_module.yml"]
+        assert level == "warning" and "has no access_code" in message
+
+
 class TestRefused:
+
+    @pytest.mark.parametrize("old, new, fragment", [
+        ('start = "08:00"', 'start = "8"', '[exam] start: expected a time such as "08:00"'),
+        ('[exam]', '[exam]\naccess_code = "1234"', "[exam] access_code: expected true"),
+    ])
+    def test_a_setting_that_cannot_be_used(self, course, monkeypatch, capsys, old, new, fragment):
+        (course / "config.toml").write_text(
+            CONFIG.format(lang="swedish").replace(old, new), encoding="utf-8")
+        assert _new(monkeypatch, course, "Tentamen") == 2
+        assert fragment in capsys.readouterr().err and not (course / "Tentamen").exists()
 
     @pytest.mark.parametrize("argv, fragment", [
         (["Tentamen", "--date", "15/1"], "YYYY-MM-DD"),

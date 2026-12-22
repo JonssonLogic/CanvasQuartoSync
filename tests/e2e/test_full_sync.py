@@ -526,6 +526,14 @@ class TestStudyGuide:
         assert "equation_image" in body, "Study guide math should be equation images"
         assert "\\[" not in body, "Raw LaTeX display delimiters should be gone"
 
+    def test_text_above_the_first_heading_comes_first(self, synced_pages):
+        """It was dropped, and with it the box cqs exam seb puts on a front page (#79)."""
+        match = [t for t in synced_pages if "Course PM" in t]
+        assert match
+        body = getattr(synced_pages[match[0]], "body", "") or ""
+        assert "The course starts in week 36" in body
+        assert body.index("The course starts in week 36") < body.index("Welcome to")
+
     def test_pdf_file_item_present(self, synced_modules):
         items = synced_modules["Course Documents"].get_module_items()
         pdf = _find(items, lambda i: i.type == "File" and "PDF" in (i.title or ""))

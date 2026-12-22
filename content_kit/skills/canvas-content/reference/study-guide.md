@@ -93,7 +93,8 @@ Expected column orders:
 ```
 
 Sections are split on `#` (level-one) headings, so use `#` for top-level sections and
-`##` below.
+`##` below. Text above the first `#` heading comes first: after the syllabus link on the
+page, and after the cover in the PDF.
 
 ### YH courses
 

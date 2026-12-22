@@ -334,6 +334,18 @@ def _read_toml(content_root):
         return tomllib.load(f)
 
 
+def config_error(content_root):
+    """Why config.toml cannot be read, or None if it can."""
+    try:
+        _read_toml(content_root)
+    except tomllib.TOMLDecodeError as e:
+        return (f"config.toml cannot be read: {e}. Text goes in quotes, and true and false "
+                "are written in lower case.")
+    except UnicodeDecodeError:
+        return "config.toml cannot be read: it is not saved as UTF-8."
+    return None
+
+
 def _read_token_file(token_path, content_root):
     """Read a token from a file path (absolute or relative to content_root)."""
     if not os.path.isabs(token_path):

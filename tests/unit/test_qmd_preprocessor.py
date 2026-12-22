@@ -1,5 +1,7 @@
 """Tests for handlers/qmd_preprocessor.py — study guide preprocessing."""
 
+import pytest
+
 from handlers.qmd_preprocessor import (
     _split_frontmatter,
     _parse_yaml_lightweight,
@@ -15,6 +17,8 @@ from handlers.qmd_preprocessor import (
     _syllabus_url,
     preprocess_study_guide,
 )
+from handlers.qmd_preprocessor_yh import preprocess_study_guide as preprocess_yh
+from handlers.seb_link import box_lines, put_box
 
 
 # --- _split_frontmatter ---
@@ -222,6 +226,38 @@ class TestPreprocessStudyGuide:
         content = "Just plain text"
         result = preprocess_study_guide(content, {})
         assert result == content
+
+
+# --- Above the first heading ------------------------------------------------
+
+@pytest.mark.parametrize("preprocess", [preprocess_study_guide, preprocess_yh],
+                         ids=["ordinary", "yh"])
+class TestAboveTheFirstHeading:
+    """#79: cqs exam seb puts its download box at the top of the front page. On a
+    preprocessed study guide everything above the first # was dropped without a
+    word, so students had no link and cqs exam open refused."""
+
+    HEAD = "---\ntitle: T\ncanvas:\n  type: study_guide\n  preprocess: true\n---\n\n"
+    CONFIG = {"language": "swedish", "course_code": "GM"}
+
+    def test_the_download_box_is_kept_and_comes_first(self, tmp_path, preprocess):
+        p = tmp_path / "KursPM.qmd"
+        p.write_text(self.HEAD + "# Introduktion\n\nVälkommen.\n", encoding="utf-8")
+        put_box(str(p), "Tenta", box_lines("swedish", "Tenta", "Tenta", "Tenta/GM.seb"))
+        out = preprocess(p.read_text(encoding="utf-8"), self.CONFIG)
+        assert out.index("Officiell kursplan") < out.index("(Tenta/GM.seb)") < out.index("# Introduktion")
+
+    def test_a_table_there_gets_both_formats(self, preprocess):
+        out = preprocess(self.HEAD + "| A | B |\n|:--|:--|\n| 1 | 2 |\n\n# Intro\n\nHej\n", {})
+        assert "| A | B |" in out and "\\begin{longtable}" in out
+
+    def test_a_guide_without_headings_keeps_its_text(self, preprocess):
+        assert "Bara text." in preprocess(self.HEAD + "Bara text.\n", {})
+
+    def test_nothing_there_adds_nothing(self, preprocess):
+        plain = preprocess(self.HEAD + "# Intro\n\nHej\n", {})
+        above = preprocess(self.HEAD + "Ovanför.\n\n# Intro\n\nHej\n", {})
+        assert plain == above.replace("Ovanför.\n\n", "")
 
 
 # --- Syllabus link ----------------------------------------------------------

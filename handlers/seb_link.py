@@ -7,6 +7,8 @@ page ``[exam] link_page`` in config.toml names, between two comment lines that
 name the sitting. ``cqs exam close`` takes the box out again, so no student
 starts SEB with a closed sitting's file. The sync publishes both changes: it
 uploads the file with the page, and deletes it from Canvas once nothing links it.
+
+With ``link_page = false`` no page gets a box: the teacher hands out the file (#79).
 """
 
 import os
@@ -37,11 +39,15 @@ def box_lines(language, key, title, link):
     """The box for the sitting in folder ``key``, called ``title`` in Canvas, as
     lines of a .qmd, its two comment lines included."""
     heading, body = TEXT.get(language, TEXT['english'])
+    # Only on the page in Canvas: a study guide is also made into a PDF, where the
+    # link would lead nowhere. On an ordinary page the outer div changes nothing.
     return [begin_line(key), "",
+            ':::: {.content-visible when-format="html"}',
             "::: {.callout-important}",
             heading.format(name=title), "",
             body.format(link=link),
-            ":::", "",
+            ":::",
+            "::::", "",
             end_line(key)]
 
 
@@ -124,17 +130,19 @@ def synced_pages(root, layout):
     return [rel for rel in included if rel.lower().endswith(('.qmd', '.md'))]
 
 
-def link_page(root, layout, cfg):
+def link_page(root, layout, wanted):
     """``(course-relative path, how it was chosen)`` of the page the box goes on,
     or ``(None, why not)``.
 
-    ``[exam] link_page`` in config.toml if set, else the course's front page
-    (``canvas.front_page: true``).
+    ``wanted`` is ``[exam] link_page``: a page's path, True for the course's front
+    page (``canvas.front_page: true``), or False for no page at all.
     """
     from handlers.exam_sitting import canvas_meta
-    wanted = str(((cfg or {}).get('exam') or {}).get('link_page') or '').strip().replace('\\', '/')
+    if wanted is False:
+        return None, "[exam] link_page is false in config.toml"
     pages = synced_pages(root, layout)
-    if wanted:
+    if wanted is not True:
+        wanted = wanted.strip().replace('\\', '/')
         hit = next((p for p in pages if p.lower() == wanted.lower()), None)
         if hit:
             return hit, "[exam] link_page"

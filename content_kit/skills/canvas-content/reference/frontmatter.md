@@ -55,6 +55,22 @@ A sitting is one module folder: the start page first, then the New Quiz with
 | `also_allow` | list | `[]` | More pages SEB may open, such as a formula sheet. Paths from the sitting folder |
 | `state` | string | `open` | `open` or `closed`. `cqs exam close` sets `closed` |
 
+What holds for every sitting of the course is set in `config.toml`, under `[exam]` and
+`[seb]`. All of it is optional. `cqs exam seb` reads `link_page` and `login_hosts` each time;
+the others only fill in new sittings. In a `.toml` file a line belongs to the nearest
+`[section]` above it, so add a setting below its own heading.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `access_code` | bool | `false` | `[exam]`. `true` gives each new sitting's quiz a random access code, such as `kugghjul-moment-538`. The code itself is `canvas.access_code` in the quiz file; never reuse one from an earlier sitting |
+| `link_page` | string or `false` | the front page | `[exam]`. The page that gets the box with the `.seb` download link (path from the course folder), or `false` for no box: the teacher hands out the file |
+| `start` | string | unset | `[exam]`. When a new sitting's quiz opens, e.g. `"08:00"` |
+| `end` | string | unset | `[exam]`. When it closes |
+| `ip_filter` | string or list | unset | `[exam]`. The exam room's networks, as for a quiz |
+| `calculator_type` | string | unset | `[exam]`. `none`, `basic` or `scientific` |
+| `file_prefix` | string | `course_code` | `[exam]`. What `.seb` file names begin with |
+| `login_hosts` | string or list | unset | `[seb]`. The hosts the institution's login passes through, which SEB must let through |
+
 When the sync changes the requirements of a **published** module, students who already
 got past them keep that access until the teacher runs `cqs relock "<module>"`. That is
 the teacher's call, like the sync itself: mention it, never run it.
@@ -148,7 +164,7 @@ The file body is ignored entirely; only frontmatter is read.
 | `time_limit` | int | unset | **Minutes** on Classic |
 | `one_question_at_a_time` | bool | `false` | Show one question per screen |
 | `cant_go_back` | bool | `false` | No effect unless `one_question_at_a_time` is true |
-| `access_code` | string | unset | Password required to start |
+| `access_code` | string | unset | Password required to start. In quotes if it is digits. Removing the key does **not** remove the code in Canvas; on a New Quiz `access_code: ""` does |
 | `ip_filter` | string or list | unset | Only these IPv4 addresses may take the quiz. Comma-separated string or YAML list of single addresses, ranges `a-b`, or CIDR blocks, e.g. `ip_filter: "193.10.0.1-193.10.255.255"`. Ranges are sent to Classic as the CIDR blocks covering them. Removing the key does **not** lift the filter in Canvas - clear it there by hand |
 | `omit_from_final_grade` | bool | `false` | Excluded from the final grade. Needs `quiz_type: assignment` or `graded_survey` - other types never reach the gradebook |
 

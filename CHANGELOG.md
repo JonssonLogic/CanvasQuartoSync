@@ -5,6 +5,28 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 
 ## Unreleased
 
+### Exams: you choose the access code and how students get the SEB file (#79, #80)
+
+What you want for every exam sitting of a course is set once, under `[exam]` in its
+`config.toml`. All of it is optional. The starter `config.toml` lists every setting,
+commented out.
+
+- **A random access code for each sitting, if you want one.** `cqs exam new` with
+  `--access-code`, or `access_code = true` in `config.toml` for every new sitting
+  (`--no-access-code`: not this one). The code is two engineering words and a number, such
+  as `kugghjul-moment-538`, in Swedish or English as the course. A re-exam made with
+  `--from` never gets the exam's code, which students know.
+- **How students get the `.seb` file.** Without a setting, `cqs exam seb` puts the box with
+  the download link on the front page, as before. `link_page = "Info/Exam.qmd"` puts it on
+  that page instead. `link_page = false` puts it nowhere: you hand out the file yourself, and
+  `cqs exam open` no longer asks for a link.
+- **`cqs exam open` ends with what the supervisor needs:** the access code and the control
+  word. It warns if one of the sitting's files has changed since the last sync, since Canvas
+  then still has the earlier version.
+- **`cqs check`** reports a setting that is misspelled, stands in the wrong section, or has a
+  value that cannot be used. `cqs exam new` and `seb` stop at one that cannot be used; `open`
+  and `close` only warn, so a slip in `config.toml` never stops an exam.
+
 ### Fixed: quiz question text after a figure was dropped (#81)
 
 A quiz question that began with a captioned figure reached Canvas as the figure alone;
@@ -114,6 +136,15 @@ user guide, "Exam sittings under Safe Exam Browser".
 
 ### Fixes
 
+- **Text above the first `#` heading of a preprocessed study guide is no longer dropped
+  (#79).** `cqs exam seb` puts the download box there when the study guide is the front page,
+  so students had no link and `cqs exam open` refused. Other text you had there now shows as
+  well, on the page and in the PDF. The box itself stays out of the PDF.
+- **`access_code: ""` takes the access code away from a New Quiz.** It used to make Canvas
+  ask for a code that did not exist, so no student could start. If the line is only deleted,
+  Canvas keeps the code, as before.
+- **A `config.toml` that cannot be read** now gives a message that names the line, in `cqs
+  check` and `cqs exam`, instead of a Python error.
 - **True/false questions in New Quizzes get the right answer.** Every true/false question
   reached Canvas with *False* as the correct answer, whatever the file said, in `.qmd` and
   `.json` quizzes alike. The answers are rendered before upload, and the rendered answer

@@ -12,6 +12,8 @@ canvas:
     published: true
 ---
 
+The course starts in week 36. Read this page before the first lecture.
+
 # Introduction
 
 Welcome to **Mechanics of Materials (MECH201)**, a 7.5 ECTS course covering the

@@ -312,10 +312,12 @@ class NewQuizHandler(BaseHandler):
         if 'cant_go_back' in canvas_meta:
             quiz_settings['allow_backtracking'] = not canvas_meta['cant_go_back']
 
-        # Access code (Classic parity: same YAML key)
+        # Access code (Classic parity: same YAML key). An empty one takes the code
+        # away; a key that is deleted from the file leaves Canvas as it is (#80).
         if 'access_code' in canvas_meta:
-            quiz_settings['require_student_access_code'] = True
-            quiz_settings['student_access_code'] = canvas_meta['access_code']
+            code = canvas_meta['access_code']
+            quiz_settings['require_student_access_code'] = bool(code)
+            quiz_settings['student_access_code'] = code or None
 
         # IP filter (Classic parity: same YAML key). New Quizzes take inclusive
         # [start, end] pairs; bad input raises ValueError, like a bad date.
