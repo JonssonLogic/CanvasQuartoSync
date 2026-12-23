@@ -21,9 +21,11 @@ import re
 import tomllib
 
 import pytest
+import yaml
 
+from handlers.exam_guides import CODES, CONDITIONS, VALUES
 from handlers.exam_settings import SETTINGS as EXAM_SETTINGS
-from handlers.exam_sitting import EXAM_KEYS
+from handlers.exam_sitting import EXAM_KEYS, parse_exam_block
 from handlers.module_settings import MODULE_KEYS
 from handlers.table_styles import TABLE_FEATURES, TABLE_VALUES
 from validate_content import (CANVAS_SCHEMA, PDF_KEYS, RESULT_VIEW_KEYS,
@@ -57,7 +59,7 @@ def _read(path):
 
 def _documented_in_kit():
     """Setting names from the leading `| \\`key\\` |` column of every table row."""
-    return set(re.findall(r"^\|\s*`([a-z_]+)`", _read(KIT_REFERENCE), re.MULTILINE))
+    return set(re.findall(r"^\|\s*`([a-z0-9_]+)`", _read(KIT_REFERENCE), re.MULTILINE))
 
 
 class TestKitReference:
@@ -157,6 +159,36 @@ class TestExamSettingsDocumented:
         for name, table in tables.items():
             for key, value in table.items():
                 assert EXAM_SETTINGS[name][key].usable(value), f"[{name}] {key} = {value!r}"
+
+
+class TestASittingsOwnSettingsDocumented:
+    """``exam:`` in _module.yml. Some of its names are settings in config.toml too, so finding the
+    name somewhere in the document says nothing."""
+
+    def test_the_user_guides_example(self):
+        blocks = re.findall(r"^```yaml\n(.*?)^```", _read(USER_GUIDE), re.M | re.S)
+        example, = [b for b in blocks if "\nexam:\n" in b]
+        block = yaml.safe_load(example)["exam"]
+        assert set(block) == set(EXAM_KEYS) and parse_exam_block(block)[1] == []
+
+    def test_the_kits_table(self):
+        text = _read(KIT_REFERENCE)
+        table = text[text.index("### Exam sittings (`exam:`"):text.index("What holds for every sitting")]
+        assert set(re.findall(r"^\|\s*`([a-z0-9_]+)`", table, re.M)) == set(EXAM_KEYS)
+
+
+class TestExamGuideTextsDocumented:
+    """A teacher who writes their own text for a paper to hand out finds what can be filled in
+    at the top of the file, which the tool writes, and in the user guide, which must keep up."""
+
+    def test_every_value_and_condition(self):
+        text = _read(USER_GUIDE)
+        section = text[text.index("\n#### The papers to hand out"):]
+        section = section[:section.index("\n#### What you choose once")]
+        rows = re.findall(r"^\| (`[a-z0-9_]+`(?:, `[a-z0-9_]+`)*) \|", section, re.M)
+        assert sorted(re.findall(r"[a-z0-9_]+", " ".join(rows))) == sorted([*VALUES, *CODES])
+        missing = [name for name in CONDITIONS if f"`{name}`" not in section]
+        assert not missing, f"conditions missing from the user guide: {missing}"
 
 
 class TestTableStylesDocumented:

@@ -14,6 +14,11 @@ const TERMINAL_NAME = 'Canvas Sync';
 const finishedEmitter = new vscode.EventEmitter<void>();
 export const onDidFinishSync = finishedEmitter.event;
 
+/** Something else than a sync has changed the course: let the views read it again. */
+export function courseChanged(): void {
+  finishedEmitter.fire();
+}
+
 // ── Colorize terminal output by log level ────────────────────────────
 
 function colorizeLine(line: string): string {
@@ -360,4 +365,79 @@ export async function runSync(
       });
     }
   );
+}
+
+// ── Syncing a list of files, in order ───────────────────────────────
+
+/**
+ * Sync `files` (course-relative) one after the other, in one terminal. Stops at
+ * the first that fails, as a later file may link to it. Resolves to why it
+ * stopped, or undefined when all went well. The sync options on the status bar
+ * are for the user's own syncs, and are not used here.
+ */
+export async function syncFiles(
+  extensionPath: string,
+  courseRoot: string,
+  files: string[],
+  title: string
+): Promise<string | undefined> {
+  if (!files.length) return undefined;
+  if (!(await ensureToken(courseRoot, true))) return 'Nothing was synced: there is no Canvas token.';
+  const python = resolvePython();
+  if (!python) {
+    return 'Nothing was synced: the Python environment of CanvasQuartoSync was not found. Run its installer, or set cqs.pythonVenvPath.';
+  }
+  const script = path.join(resolveCqsRoot(extensionPath), 'sync_to_canvas.py');
+  vscode.window.terminals.filter(t => t.name === TERMINAL_NAME).forEach(t => t.dispose());
+
+  const write = new vscode.EventEmitter<string>();
+  let running: ReturnType<typeof spawn> | undefined;
+  let stopped = false;
+
+  const syncOne = (file: string) => new Promise<boolean>((resolve) => {
+    if (stopped) { resolve(false); return; }
+    write.fire(`\x1b[1m> ${file}\x1b[0m\r\n`);
+    const proc = spawn(python, [script, courseRoot, '--only', file], {
+      cwd: courseRoot,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+    });
+    running = proc;
+    const show = (chunk: string) => write.fire(chunk.replace(/\r?\n/g, '\r\n'));
+    proc.stdout.setEncoding('utf8').on('data', show);
+    proc.stderr.setEncoding('utf8').on('data', show);
+    proc.on('error', (err) => { show(`${err.message}\n`); resolve(false); });
+    proc.on('close', (code) => resolve(code === 0));
+  });
+
+  setSyncing(true);
+  const why = await new Promise<string | undefined>((resolve) => {
+    const terminal = vscode.window.createTerminal({
+      name: TERMINAL_NAME,
+      pty: {
+        onDidWrite: write.event,
+        async open() {
+          write.fire(`\x1b[1m${title}\x1b[0m\r\n\r\n`);
+          for (const file of files) {
+            if (!(await syncOne(file))) {
+              write.fire(`\r\n\x1b[31m✖ ${file} was not synced.\x1b[0m\r\n`);
+              resolve(`${file} was not synced. The ${TERMINAL_NAME} terminal says why.`);
+              return;
+            }
+          }
+          write.fire('\r\n\x1b[32m✔ Done.\x1b[0m\r\n');
+          resolve(undefined);
+        },
+        // Closing the terminal stops the sync.
+        close() {
+          stopped = true;
+          running?.kill();
+          resolve('The sync was stopped: its terminal was closed.');
+        },
+      },
+    });
+    terminal.show(true);
+  });
+  setSyncing(false);
+  finishedEmitter.fire();
+  return why;
 }

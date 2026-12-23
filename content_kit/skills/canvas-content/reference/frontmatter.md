@@ -51,19 +51,43 @@ A sitting is one module folder: the start page first, then the New Quiz with
 |---|---|---|---|
 | `kind` | string | `exam` | `exam`, `re-exam` or `dry-run` |
 | `quit_token` | string | - (required) | Random lowercase letters and digits; makes the sitting's quit URL. Never change it once the `.seb` file exists |
+| `quit_password` | string | - | Closes SEB in an emergency, such as `kolv42`. Only for the exam supervisor. `""` for none. Its hash is in the `.seb` file, which must be made again after a change |
 | `seb_file` | string | - | The `.seb` file `cqs exam seb` writes into the sitting folder |
-| `also_allow` | list | `[]` | More pages SEB may open, such as a formula sheet. Paths from the sitting folder |
+| `also_allow` | list | `[]` | More pages SEB may open, such as a formula sheet. Paths from the sitting folder. The `.seb` file must be made again after a change |
+| `computers` | string | as `[exam]` below | `own`, `loan` or `both`: what the students write on. The guides for the students and the supervisor describe it |
+| `credits` | string or number | as `credits` in `config.toml` | The credits on the cover sheets, such as `4 hp`, for an exam on a part of the course. A number alone gets the unit of the course's |
+| `room` | string | unset | Where the exam is. This and the rest down to `contact_phone` are for the papers to hand out, which have a dotted line where one is empty |
+| `students` | string or number | unset | How many students |
+| `extended_time` | string | unset | Who has extended writing time, or a sentence such as `"No student has extended writing time."` |
+| `pass_points` | number | unset | The points needed to pass |
+| `class` | string | unset | The class. This and the next three are only for a school's own form for the cover sheet: the three PDFs do not have them |
+| `pages` | string or number | unset | How many pages the exam has |
+| `grade_4` | number | unset | The points needed for grade 4. An exam with `pass_points`, but neither this nor `grade_5`, is pass or fail only, and the form leaves the other grades out |
+| `grade_5` | number | unset | The points needed for grade 5 |
+| `examiner` | string | as `[exam]` below | The examiner, when this exam has another one than the rest of the course |
+| `contact` | string | as `[exam]` below | Whom the exam supervisor calls, when it is somebody else for this exam |
+| `contact_phone` | string | as `[exam]` below | That person's phone number. In quotes: YAML reads one as something else. A sitting with a `contact` of its own needs this too |
 | `state` | string | `open` | `open` or `closed`. `cqs exam close` sets `closed` |
 
 What holds for every sitting of the course is set in `config.toml`, under `[exam]` and
-`[seb]`. All of it is optional. `cqs exam seb` reads `link_page` and `login_hosts` each time;
-the others only fill in new sittings. In a `.toml` file a line belongs to the nearest
-`[section]` above it, so add a setting below its own heading.
+`[seb]`. All of it is optional. `contact`, `contact_phone`, `examiner`, `guide_templates`,
+`link_page` and `login_hosts` hold for the sittings there are too, unless a sitting has a contact
+person or an examiner of its own; the others only fill in new ones. Change `[exam]` with
+`cqs exam defaults`, such as `cqs exam defaults --start 08:00`, or let the teacher use *Defaults
+for new exams* in the Exams panel. After an edit by hand, the next sync may send every page and
+quiz in the course again. In a `.toml` file a line belongs to the nearest `[section]` above it, so add a setting below its
+own heading. The school's logo on the cover sheet is under `[branding]`: `logo` is an image in
+the course folder, and `logo_text` the line under it.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `access_code` | bool | `false` | `[exam]`. `true` gives each new sitting's quiz a random access code, such as `kugghjul-moment-538`. The code itself is `canvas.access_code` in the quiz file; never reuse one from an earlier sitting |
-| `link_page` | string or `false` | the front page | `[exam]`. The page that gets the box with the `.seb` download link (path from the course folder), or `false` for no box: the teacher hands out the file |
+| `computers` | string | `both` | `[exam]`. What the students write on: `own`, `loan` or `both` |
+| `contact` | string | unset | `[exam]`. Whom the exam supervisor calls, e.g. `"Anna Berg"`. It is in the supervisor's guide and on the cover sheet; without it there is a line to fill in by hand |
+| `contact_phone` | string | unset | `[exam]`. That person's phone number, e.g. `"070-174 06 05"`. Not used for a sitting with another `contact` |
+| `examiner` | string | unset | `[exam]`. The examiner's name, for the cover sheet |
+| `guide_templates` | string | `_exam_templates` | `[exam]`. The folder with the course's own texts for the guides and the cover sheet, and the school's Word form for the cover sheet. Several courses can share one: `"../Exam templates"` |
+| `link_page` | string or `false` | the front page | `[exam]`. Where `cqs exam seb` and `cqs exam link` put the box with the `.seb` download link (path from the course folder). `false`: nowhere, the teacher always hands out the file another way |
 | `start` | string | unset | `[exam]`. When a new sitting's quiz opens, e.g. `"08:00"` |
 | `end` | string | unset | `[exam]`. When it closes |
 | `ip_filter` | string or list | unset | `[exam]`. The exam room's networks, as for a quiz |

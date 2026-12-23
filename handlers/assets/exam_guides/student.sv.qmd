@@ -1,0 +1,71 @@
+# {{< meta exam.name >}} i Safe Exam Browser
+
+Du skriver tentan i {{< meta exam.course >}} {{< meta exam.date >}} kl.\ {{< meta exam.start >}}–{{< meta exam.end >}}. Det gör du i Safe Exam Browser (SEB), som låser datorn så att du bara når tentan. [Det här är en provkörning: den ger inga poäng, utan visar att allt fungerar före den riktiga tentan.]{.content-visible when-meta="exam.dry_run"}
+
+## Ta med till tentan
+
+Ta med mobilen, som du behöver för att godkänna inloggningen, och ditt användarnamn och lösenord till Canvas. [Skriver du på din egen dator: ta med den laddad, med SEB installerat, och laddaren.]{.content-visible when-meta="exam.own_computer"}[Du skriver på en lånad dator, där SEB redan är installerat.]{.content-visible unless-meta="exam.own_computer"}
+
+::: {.content-visible when-meta="exam.own_computer"}
+## Installera SEB hemma
+
+[Det här gäller dig som skriver på din egen dator. På de lånade datorerna finns SEB redan.]{.content-visible when-meta="exam.loan_computer"} Gör det några dagar före tentan: installationen kan behöva en omstart av datorn.
+
+1. Gå till [safeexambrowser.org](https://safeexambrowser.org), välj *Download* och sedan *Windows*.
+2. Installera programmet. Frågar datorn efter administratörsrättigheter: svara *Ja*.
+3. Starta om datorn om installationen ber om det.
+
+Stegen gäller Windows. Har du en annan dator: fråga läraren i god tid.
+:::
+
+## Hämta SEB-filen
+
+SEB-filen heter `{{< meta exam.seb_file >}}` och startar SEB med din tenta. [På en lånad dator hämtar du den när du har kommit till tentan.]{.content-visible when-meta="exam.loan_computer"}
+
+::: {.content-visible when-meta="exam.linked"}
+1. Öppna kursen i Canvas i en vanlig webbläsare, till exempel Edge.
+2. Klicka på *Ladda ned SEB-filen* på {{< meta exam.link_page >}}. Canvas visar filen: klicka på *Ladda ned*.
+3. Flytta filen från *Hämtade filer* till skrivbordet.
+:::
+
+::: {.content-visible unless-meta="exam.linked"}
+Du får filen av läraren. Lägg den på datorns skrivbord.
+:::
+
+::: {.content-visible when-meta="exam.own_computer"}
+**Öppna inte filen före tentan.** Då startar SEB och låser datorn. Har det redan hänt: håll in datorns strömknapp tills den stängs av, och starta den igen.
+
+{{< pagebreak >}}
+:::
+
+## Starta SEB och logga in
+
+1. Anslut datorn till nätet. [På en lånad dator: hämta SEB-filen nu.]{.content-visible when-meta="exam.loan_computer"} Spara och stäng alla program.
+2. Dubbelklicka på SEB-filen. Frågar Windows om SEB får göra ändringar, eller SEB om andra program får stängas: svara *Ja*.
+3. SEB startar, fyller hela skärmen och har ett eget verktygsfält längst ned. Logga in i Canvas med ditt studentkonto och godkänn i mobilen.
+4. Nu visas tentans startsida i Canvas, *{{< meta exam.start_page >}}*. Stäng av mobilen och lämna den till tentavakten.
+5. Vänta på startsidan tills tentavakten säger att tentan börjar.
+
+## Skriv tentan
+
+1. Klicka på *tentan* på startsidan, under rubriken *1. Öppna tentan*.
+2. Frågar Canvas efter en kod: skriv koden på tavlan, precis som den står där, och klicka på *Lämna in*. Den knappen öppnar bara tentan, den lämnar inte in den.
+3. Starta quizet och svara på frågorna. Skrivtiden är {{< meta exam.minutes >}} minuter, och tentan stänger kl.\ {{< meta exam.end >}}.
+4. När du är klar: lämna in tentan och bekräfta.
+
+## När du har lämnat in
+
+1. Tryck på knappen ![](seb_home_button.png){height=0.95em} längst upp till vänster i SEB. Då kommer du tillbaka till startsidan.
+2. Klicka på *Jag har lämnat in*. Är sidan låst: vänta en halv minut och ladda om den.
+3. Sidan visar ett kontrollord i en ram. Räck upp handen och visa ordet för tentavakten, som prickar av att du är klar.
+4. När tentavakten har sett ordet: klicka på *Avsluta SEB* och svara *Ja*. Stäng inte SEB före det.
+5. Hämta mobilen hos tentavakten. Nu får du gå.
+
+## Om något krånglar
+
+Räck upp handen. Starta inte om datorn på egen hand.
+
+- **Om datorn skulle starta om av någon anledning, eller SEB stängas:** ta med datorn till tentavakten. Du behöver mobilen för att logga in igen. Quizet fortsätter där du var, men tiden går under avbrottet.
+- **SEB visar att en sida är blockerad:** tryck på ![](seb_home_button.png){height=0.95em}, så kommer du till startsidan.
+- **Nätet försvinner:** anslut igen med nätverksikonen i SEB:s verktygsfält längst ned, och ladda om sidan.
+- **SEB frågar efter ett lösenord för att avsluta:** det har bara tentavakten.

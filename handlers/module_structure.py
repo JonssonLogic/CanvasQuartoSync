@@ -34,10 +34,12 @@ from datetime import datetime, timezone
 
 import frontmatter as fm
 
-from handlers.content_utils import load_sync_map, save_sync_map, parse_module_name, write_published
+from handlers.content_utils import (all_sync_map_paths, load_sync_map, parse_module_name, read_sync_map_file,
+                                    save_sync_map, write_published, write_sync_map_file)
 from handlers.course_layout import load_layout
 from handlers.drift_detector import check_all_drift
 from handlers.fingerprint import file_fingerprint, source_fingerprint
+from handlers.module_settings import canvas_requirement, load_module_settings, requirement_for
 
 
 def _normalize_name(name: str) -> str:
@@ -159,6 +161,29 @@ def write_published_synced(content_root, rel_path, published, keys=('canvas', 'p
     return why
 
 
+def keep_synced(content_root, write):
+    """Call ``write``, for a change to config.toml that no page shows, and let every file that was
+    in sync stay in sync.
+
+    config.toml counts in the fingerprint of each file. Without this, another start time for the
+    exams to come would send the whole course again, with the quizzes that students have taken. A
+    file with edits not yet synced keeps its old record. In every sync map: the folder may be
+    synced to more than one course.
+    """
+    in_sync = []
+    for path in all_sync_map_paths(content_root):
+        sync_map = read_sync_map_file(path)
+        in_sync.append((path, sync_map, [rel for rel, entry in sync_map.items()
+                                         if _local_changed(content_root, rel, entry) is False]))
+    write()
+    for path, sync_map, files in in_sync:
+        for rel in files:
+            sync_map[rel]['source_hash'] = _current_fingerprint(
+                os.path.join(content_root, rel.replace('/', os.sep)), content_root)
+        if files:
+            write_sync_map_file(path, sync_map)
+
+
 def _title_of(abs_path):
     """The frontmatter title of a .qmd/.md file, or ''."""
     if not abs_path.endswith(('.qmd', '.md')):
@@ -269,6 +294,16 @@ def root_kind(abs_path, entry):
     return 'page'
 
 
+# A New Quiz is its assignment, so it goes through the assignments API.
+_GET = {'page': 'get_page', 'assignment': 'get_assignment', 'new_quiz': 'get_assignment',
+        'classic_quiz': 'get_quiz', 'file': 'get_file'}
+
+
+def content_object(course, kind, canvas_id):
+    """What a file is in Canvas, by its kind (root_kind) and its id in the sync map."""
+    return getattr(course, _GET[kind])(canvas_id)
+
+
 def _root_rows(course, content_root, layout, sync_map, root_lm, path_to_last_synced,
                drifted_paths, pages_by_key, page_updated, local_item, with_drift=False):
     """One row per file outside modules, shaped like a module item row (#60).
@@ -333,6 +368,19 @@ def _root_rows(course, content_root, layout, sync_map, root_lm, path_to_last_syn
         })
         rows.append(row)
     return rows
+
+
+def _left_out(local_mod):
+    """The files of a module folder that the sync leaves out, which the board offers to add.
+    Not those an exam sitting makes for itself: the .seb file goes up with the page that
+    links it, and the exam supervisor's guide, with the codes, must never be added."""
+    mod, settings = local_mod['mod'], local_mod['settings']
+    if settings.exam is None:
+        return mod.unlisted
+    from handlers.exam_guides import own_files
+    from handlers.exam_sitting import Sitting
+    own = {n.lower() for n in own_files(Sitting('', mod.dir, mod.name, settings.exam, settings))}
+    return [f for f in mod.unlisted if f.lower() not in own]
 
 
 def fetch_module_structure(course, content_root: str,
@@ -425,6 +473,7 @@ def fetch_module_structure(course, content_root: str,
             if t:
                 titles[f"{mod.dir}/{f}"] = t
         local_mods.append({'mod': mod, 'titles': titles,
+                           'settings': load_module_settings(os.path.join(content_root, mod.dir)),
                            'paths': [f"{mod.dir}/{f}" for f in files]})
 
     base = {
@@ -449,6 +498,8 @@ def fetch_module_structure(course, content_root: str,
         """A row for a file with no Canvas item (yet)."""
         abs_p = os.path.join(content_root, rel.replace('/', os.sep))
         synced = rel in sync_map
+        # Outside a module there is nothing to require it for.
+        requirement = requirement_for(abs_p, lm['settings']) if 'settings' in lm else None
         return {
             'title': _display_title(rel, lm['titles'].get(rel)),
             'type': 'LocalOnly',
@@ -467,6 +518,7 @@ def fetch_module_structure(course, content_root: str,
             'local_only': canvas_known or not synced,
             'offline': not canvas_known,
             'included': True,
+            'requirement': requirement.label if requirement else '',
         }
 
     if course is None:
@@ -476,8 +528,10 @@ def fetch_module_structure(course, content_root: str,
             modules.append({
                 'name': mod.name, 'id': None, 'published': None,
                 'local_dir': mod.dir, 'in_layout': True,
+                'sequential': lm['settings'].require_sequential_progress is True,
+                'exam': lm['settings'].exam is not None,
                 'items': [_local_item(lm, p, False) for p in mod.item_paths()],
-                'unlisted': mod.unlisted,
+                'unlisted': _left_out(lm),
             })
         base['modules'] = modules
         base['root_rows'] = [_local_item(root_lm, rel, False) for rel in layout.root_items]
@@ -634,6 +688,7 @@ def fetch_module_structure(course, content_root: str,
             'last_synced_at': path_to_last_synced.get(local_path, '') if local_path else '',
             # True drifted, False checked and clean, None not checked.
             'canvas_drift': (local_path in drifted_paths) if (with_drift and local_path) else None,
+            'requirement': canvas_requirement(getattr(item, 'completion_requirement', None)).label,
         }
         external_url = getattr(item, 'external_url', None)
         if external_url:
@@ -703,8 +758,10 @@ def fetch_module_structure(course, content_root: str,
             modules.append({
                 'name': mod.name, 'id': None, 'published': None,
                 'local_dir': mod.dir, 'in_layout': True,
+                'sequential': lm['settings'].require_sequential_progress is True,
+                'exam': lm['settings'].exam is not None,
                 'items': [_local_item(lm, p, True) for p in mod.item_paths()],
-                'unlisted': mod.unlisted,
+                'unlisted': _left_out(lm),
             })
             continue
         module, items = cm
@@ -714,8 +771,11 @@ def fetch_module_structure(course, content_root: str,
             'published': getattr(module, 'published', False),
             'local_dir': lm['mod'].dir if lm else '',
             'in_layout': lm is not None,
+            # As Canvas has it, which is what students meet: it can be set by hand there.
+            'sequential': bool(getattr(module, 'require_sequential_progress', False)),
+            'exam': lm is not None and lm['settings'].exam is not None,
             'items': _module_rows(module, items, lm),
-            'unlisted': lm['mod'].unlisted if lm else [],
+            'unlisted': _left_out(lm) if lm else [],
         })
 
     base['root_rows'] = _root_rows(course, content_root, layout, sync_map, root_lm,

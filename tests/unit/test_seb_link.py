@@ -21,7 +21,7 @@ def test_taking_the_box_out_restores_the_page(tmp_path, page):
     p.write_text(page, encoding="utf-8")
     assert put_box(str(p), KEY, _box()) == "added"
     text = p.read_text(encoding="utf-8")
-    assert "[Ladda ned tentafilen](Tentamen 2027-01-15/GM-Tentamen.seb)" in text
+    assert "[Ladda ned SEB-filen](Tentamen 2027-01-15/GM-Tentamen.seb)" in text
     assert text.startswith("---") or text.startswith("<!--")
     assert remove_box(str(p), KEY) is True
     assert p.read_text(encoding="utf-8") == page
@@ -82,7 +82,7 @@ def test_another_sittings_box_is_left_alone(tmp_path):
 
 
 def test_english(tmp_path):
-    assert "[Download the exam file](x.seb)" in "\n".join(box_lines("english", KEY, KEY, "x.seb"))
+    assert "[Download the SEB file](x.seb)" in "\n".join(box_lines("english", KEY, KEY, "x.seb"))
 
 
 def test_link_from_a_page_in_a_folder(tmp_path):

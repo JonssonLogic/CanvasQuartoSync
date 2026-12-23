@@ -18,6 +18,7 @@ The user manages their entire course as a **local code repository** (Git). Runni
 CanvasQuartoSync/
 ├── sync_to_canvas.py          # Entry point — CLI arg parsing, directory walk, handler dispatch
 ├── course_board.py            # Layout edits: NN_ -> order files (cqs migrate), Course Board ops
+├── exam.py                    # Exam sittings, from new to close or delete (cqs exam, Exams panel)
 ├── handlers/                  # All content-type handlers + shared utilities
 │   ├── __init__.py
 │   ├── base_handler.py        # Abstract base (can_handle, sync, add_to_module)
@@ -25,6 +26,16 @@ CanvasQuartoSync/
 │   ├── course_layout.py       # Modules and items in order: _modules.yml/_order.yml or NN_
 │   ├── module_structure.py    # Local course reconciled with Canvas, for the Course Board
 │   ├── module_settings.py     # _module.yml + completion requirements, sent only when declared (#64)
+│   ├── connection.py          # Connect to the course, or say what is missing (Course Board, Exams panel)
+│   ├── exam_sitting.py        # What an exam sitting is: roles, files, times, checks
+│   ├── exam_status.py         # Where each sitting is and its next step; read-only, for the Exams panel
+│   ├── exam_settings.py, exam_templates.py   # [exam] in config.toml; the files `exam new` writes
+│   ├── exam_forms.py          # The two forms for exam settings: fields, checks, what is written where
+│   ├── settings_file.py       # Change settings in a .yml, .qmd or .toml file, and nothing else in it
+│   ├── exam_delete.py         # What goes when an exam is deleted, and when it may not be
+│   ├── exam_guides.py         # The PDFs to hand out: two guides and a cover sheet (texts in assets/exam_guides/)
+│   ├── exam_word.py           # The cover sheet in Word, on the school's own form, if the course has one
+│   ├── seb_config.py, seb_url_filter.py, seb_link.py   # The .seb file, its URL filter, its download box
 │   ├── study_guide_handler.py  # .qmd → Canvas Page + PDF (dual output)
 │   ├── page_handler.py        # .qmd → Canvas Page
 │   ├── assignment_handler.py  # .qmd → Canvas Assignment
@@ -219,7 +230,8 @@ rollups and the module structure all call `load_layout()`.
 
 Each handler computes `source_fingerprint()` (`handlers/fingerprint.py`): the file's
 content with line endings normalised, plus the local files it references and the
-course-wide `_quarto.yml`, `branding.css` and `config.toml`. `source_unchanged()`
+course-wide `_quarto.yml`, `branding.css` and `config.toml` (without the settings that are
+only on the papers to hand out for an exam: `_ON_PAPER_ONLY`). `source_unchanged()`
 compares it with the entry's `source_hash`. If unchanged → skip Quarto render and
 Canvas API update. Always runs `process_content()` to track `ACTIVE_ASSET_IDS` for
 pruning.
@@ -528,10 +540,85 @@ The extension has two parts:
 | Import from Canvas | Runs `import_from_canvas.py` with scope picker |
 | Diff with Canvas | Runs `sync_to_canvas.py --check-drift --show-diff` |
 | Purge Canvas Course | Runs `purge_course.py` with confirmation (must type course name) |
+| Open Exams | The Exams panel: runs `exam.py ... --json` (see below) |
 | New Project | Opens a full-page form to scaffold a new course |
 | Open Preview | Opens a side-by-side QMD preview matching Canvas styling |
 | Create GitHub Repository | Runs `github_course.py` (`cqs github`) with VS Code's GitHub sign-in as `GH_TOKEN`: org picker (last choice first), name, confirmation |
 | Invite Teacher to GitHub | Runs `github_course.py invite USER...` |
+
+### Exams panel
+
+Python decides, the panel draws. `exam.py ROOT status --json` gives each sitting's state, next
+step, steps that can be used, hint and problems (`handlers/exam_status.py`); no rule about
+exams belongs in TypeScript. Every `exam.py` command takes `--json` and prints one line,
+`EXAM_RESULT_JSON:{"success", "error", "force", "output", ...}`. `force` is null, or says what
+`--force` would do, so that the panel can ask first.
+
+- `providers/examsView.ts` builds the page from the status. It does not import `vscode`, so it
+  can be rendered and looked at in a browser. Its `STEPS` must match `STEPS` in
+  `exam_status.py`; `tests/unit/test_exam_status.py` compares them.
+- `providers/examsPanel.ts` asks the questions and runs the commands. Opening the panel and
+  Refresh only read. After an action, a sync or a saved exam file, `prepare()` makes what is
+  missing or out of date: the `.seb` file of a sitting that has none (`make_seb` in the status)
+  and the papers to hand out. What fails is said on the card, and is not tried again by itself.
+  It makes the file with `--no-link`: in a terminal `exam.py seb` also puts the download link on
+  a page, and no page may change because the panel was opened.
+- `python/tool.ts` runs one script and gives back its answer. Use it for new panels.
+
+What makes a sitting ready is one list, `_to_ready()` in `exam_status.py`. It decides the state
+and is what the tooltips show, so the two cannot disagree. A `.seb` file that the sitting has
+outgrown is found by `sitting_problems()` and `pages_blocked()` in `exam_sitting.py`: whatever
+new goes into the file must be compared there too.
+
+`examiner` and `contact` can be in two places: `exam:` in the sitting's `_module.yml`, and
+`[exam]` in `config.toml`. The sitting's own wins, and one that is empty counts as missing.
+`computers` works the same way, and so does `credits`, except that the course's is at the top of
+`config.toml`, for the study guide too (`exam_credits()`). `contact_phone` goes with the person: a sitting with another
+`contact` never gets the number in `config.toml` (`course_people()` in `exam_guides.py`).
+
+The panel's two forms for settings come from `exam_forms.py`: *Edit settings* is `form` of each
+sitting in the status, and *Defaults for new exams* is `defaults`. Each field says its name, kind,
+value, label and note, and `examsView.ts` only draws it. The page sends back the fields that were
+changed, as text, and `exam.py settings` or `defaults` gets one option for each. That text is
+checked in Python. In a refusal, `field` in the answer says which field to mark. A new setting is
+a line in `SITTING` or `DEFAULTS` there, which also gives the command its option. `class`, `pages`,
+`grade_4` and `grade_5` are in the form only when one of the exam's papers uses them (`uses`).
+
+`settings_file.py` changes single lines, so that a teacher's comments, quotes and order stay, and
+reads the result back before it is saved: a file is never written if something else in it would
+change. `config.toml` is in every page's fingerprint, so the defaults are written inside
+`keep_synced()` (`module_structure.py`): what was in sync with Canvas before gets a new fingerprint,
+and what was not is still sent by the next sync. Do not add names that courses have already to
+`_ON_PAPER_ONLY` in `fingerprint.py` for this: that changes the fingerprints of those courses, and
+sends them again once. A new setting that is only on the papers belongs there from the start.
+
+*Delete exam* is `exam.py delete`. In Canvas it deletes what the sync map has for the files in the
+exam's folder, and the module with its name. It never looks for anything by its title, and it leaves
+what files outside the folder use too. `refuse_if_used()` in `exam_delete.py` stops it where students
+have submitted; for a dry run that is a question. The panel moves the folder to the Recycle Bin
+(`moveToBin()`), as VS Code has one and Python does not: `folder` in the answer says that it is to go,
+and `pages` which pages to sync afterwards. Windows does not move a folder in which a file is open, so
+`refuse_if_open()` finds that out before anything is deleted. When something fails halfway, what is
+gone has been forgotten in the sync map, and the same command deletes the rest.
+
+The PDFs to hand out (`exam_guides.py`) are Quarto texts, rendered with Typst in a temporary
+folder. A PDF carries a fingerprint of its text with the values filled in, which shows if it is
+out of date. The supervisor's guide also carries a mark by which `upload_file()` refuses it, and
+no other text can show a code. The cover sheet's look is `_COVER_LOOK`: it draws a definition
+list as the table and a block quote as the frame, so that the text a teacher edits stays plain
+Markdown. The logo comes from the course (`[branding] logo`); none is in this repository.
+The total points are added up with `question_points()` in `qmd_quiz_parser.py`, which gives each
+question what the sync sends for it. `points` in the quiz file is the gradebook's total: 0 for a dry
+run, and in an exam copied from another one that exam's.
+
+The cover sheet in Word (`exam_word.py`) is a form that the teacher puts in the course, with
+`{{exam.date}}` and so on in it. The tool fills those in directly in the file's XML, and leaves
+everything else in it as it is; it needs neither Word nor a library for that. An exam that is pass
+or fail only (`pass_fail` in `guide_values()`) loses all that stands in the braces with `grade_4` or
+`grade_5`, and the line it was on, up to the line break, if nothing else is there. Teachers change
+their copy by hand, so a copy says in its properties what it was made from, and has a fingerprint
+of its text. If the text no longer matches the fingerprint, somebody has changed it, and only
+`--force` writes over it.
 
 ### Preview rendering pipeline
 

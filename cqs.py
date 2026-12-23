@@ -60,9 +60,22 @@ usage: cqs [-C DIR] <command> [options]
   ics                Write schedule.yaml as an .ics calendar file.
                      --publish puts it where Outlook can subscribe to it.
   exam new NAME      Write a new exam sitting folder (Safe Exam Browser). Local only.
-  exam seb [SITTING] Write a sitting's Safe Exam Browser file. Reads Canvas.
+  exam settings      Show or change what one exam has: its hours, room, points and
+                     so on, such as --room "E2 401". Local only.
+  exam defaults      The same for what the course has for all its exams, under [exam]
+                     in config.toml.
+  exam guides        Make the papers to hand out: guides for the students and the
+                     exam supervisor, and the exam's cover sheet. Local only.
+  exam seb [SITTING] Write a sitting's Safe Exam Browser file, and put a link to it
+                     on the front page (--no-link: only the file). Reads Canvas.
+  exam link          Put the link there afterwards, or take it out (--remove).
+                     Local only.
   exam open|close    Publish a sitting on exam day; afterwards delete its pages
                      and module, keeping the quiz. Write to Canvas.
+  exam delete NAME   Delete a sitting that is not to be kept, such as a dry run,
+                     with its quiz. Writes to Canvas.
+  exam status        Where each sitting is, and the next step. Reads only;
+                     --offline looks at the files alone.
   token set          Save your Canvas API token once, for every course. Prompts;
                      never pass the token as an argument.
   token show         Show the saved token (masked), its file and its Canvas user.
@@ -213,7 +226,8 @@ def _ics(args, cwd):
 
 def _exam(args, cwd):
     if not args:
-        raise CqsError("usage: cqs exam new|seb|open|close ...   ('cqs exam --help' for more)")
+        raise CqsError("usage: cqs exam new|settings|defaults|guides|seb|link|open|close|delete|status ... "
+                       "('cqs exam --help' for more)")
     return 'exam', [_require_root(cwd), *args]
 
 

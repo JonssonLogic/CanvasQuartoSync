@@ -16,7 +16,8 @@ actually determines the published result:
 - the local files it references (images, included files, a description file),
   so replacing an image re-publishes the page that shows it;
 - the course-wide render inputs (``_quarto.yml``, ``branding.css``,
-  ``config.toml``), which mtime never covered at all (#30).
+  ``config.toml``), which mtime never covered at all (#30). What ``config.toml``
+  holds for the papers to hand out for an exam does not count: it is on no page.
 
 Links to other content files (``.qmd``, ``.md``, ``.json``) are deliberately
 not followed: they become Canvas URLs, so editing the target does not change
@@ -29,6 +30,13 @@ import re
 
 # Course-wide files whose content changes every rendered page.
 GLOBAL_RENDER_INPUTS = ("_quarto.yml", "branding.css", "config.toml")
+
+# Settings in config.toml that are only on the papers to hand out for an exam
+# (exam_guides.py), by their section.
+_ON_PAPER_ONLY = {
+    b"exam": (b"contact", b"contact_phone", b"examiner", b"computers", b"guide_templates"),
+    b"branding": (b"logo", b"logo_text"),
+}
 
 # Cross-links resolve to Canvas URLs, not content, so they are not dependencies.
 _CROSS_LINK_EXTS = {".qmd", ".md", ".json"}
@@ -48,6 +56,23 @@ def _normalized_bytes(path):
     # CRLF -> LF for everything. Harmless for binary files: the result is only
     # ever hashed, and it is the same on every machine.
     return data.replace(b"\r\n", b"\n")
+
+
+def _without_paper_settings(config):
+    """config.toml without the lines that set what is only on the papers for an exam.
+
+    A teacher fills these in shortly before the exam, such as whom the supervisor
+    calls. That must not send every page of the course again. A config.toml with
+    none of them comes back byte for byte, so fingerprints in a sync map still hold.
+    """
+    kept, section = [], b""
+    for line in config.split(b"\n"):
+        header = re.match(rb"\s*\[+\s*([^\[\]]+?)\s*\]+\s*(?:#.*)?$", line)
+        if header:
+            section = header.group(1)
+        if line.partition(b"=")[0].strip() not in _ON_PAPER_ONLY.get(section, ()):
+            kept.append(line)
+    return b"\n".join(kept)
 
 
 def file_fingerprint(path):
@@ -117,7 +142,8 @@ def source_fingerprint(file_path, content_root=None, extra_paths=()):
     for label, path in named:
         h.update(b"\0" + label.encode("utf-8") + b"\0")
         if os.path.isfile(path):
-            h.update(_normalized_bytes(path))
+            data = _normalized_bytes(path)
+            h.update(_without_paper_settings(data) if label == "global:config.toml" else data)
         else:
             h.update(b"<missing>")
     return h.hexdigest()[:16]

@@ -1,0 +1,72 @@
+# Tentavaktsguide: {{< meta exam.name >}}
+
+{{< meta exam.course >}}, {{< meta exam.date >}} kl.\ {{< meta exam.start >}}–{{< meta exam.end >}}. Studenterna skriver på [egna [och lånade]{.content-visible when-meta="exam.loan_computer"} datorer]{.content-visible when-meta="exam.own_computer"}[lånade datorer]{.content-visible unless-meta="exam.own_computer"} i Safe Exam Browser (SEB), som låser datorn så att de bara når tentan. [Det här är en provkörning, som inte ger några poäng.]{.content-visible when-meta="exam.dry_run"}
+
+**Guiden innehåller tentans koder. Visa den inte för studenterna.**
+
+## Koder och kontakt
+
+::: {.content-visible when-meta="exam.has_access_code"}
+Åtkomstkod `{{< meta exam.access_code >}}`
+
+:   Öppnar tentan. Skriv den på tavlan när tentan börjar, och sudda ut den när alla har kommit in.
+:::
+
+Kontrollord `{{< meta exam.control_word >}}`
+
+:   Visas på studentens skärm när tentan är inlämnad. Säg det inte till studenterna.
+
+Avslutslösenord `{{< meta exam.quit_password >}}`
+
+:   Bara i nödfall: stänger SEB utan att tentan är inlämnad. Tryck på avslutsknappen längst ned till höger i SEB och skriv lösenordet.
+
+Läraren: {{< meta exam.contact >}}, {{< meta exam.contact_phone >}}
+
+:   Ring om tekniken krånglar och guiden inte räcker.
+
+## Före start
+
+1. Studenten dubbelklickar på SEB-filen, `{{< meta exam.seb_file >}}`. SEB startar och låser datorn. Saknar någon filen: [den laddas ned i Canvas, från {{< meta exam.link_page >}}, i en vanlig webbläsare.]{.content-visible when-meta="exam.linked"}[ring läraren.]{.content-visible unless-meta="exam.linked"}
+2. Studenten loggar in i Canvas och godkänner i mobilen. Då visas tentans startsida i Canvas, *{{< meta exam.start_page >}}*. Där väntar studenten tills tentan börjar.
+3. Samla in mobilen efter inloggningen, inte före: den behövs för att logga in.
+4. Kontrollera att varje skärm visar SEB: hela skärmen är fylld, SEB:s eget verktygsfält syns längst ned, och ingen Startknapp finns.
+5. Säg till studenterna:
+    - ”Om datorn skulle starta om av någon anledning: räck upp handen och ta med den hit. Du behöver mobilen för att logga in igen.”
+    - ”När du har lämnat in: öppna sidan Jag har lämnat in, räck upp handen och visa kontrollordet. Stäng inte SEB förrän jag har sett det.”
+
+## När tentan börjar, kl.\ {{< meta exam.start >}}
+
+1. Se till att alla mobiler är insamlade.
+2. [Skriv åtkomstkoden på tavlan. Studenten klickar på *tentan* på startsidan och skriver in koden. Knappen under koden heter *Lämna in*, men den öppnar bara tentan.]{.content-visible when-meta="exam.has_access_code"}[Säg att tentan börjar. Studenten klickar på *tentan* på startsidan.]{.content-visible unless-meta="exam.has_access_code"}
+3. [Sudda ut koden när alla har kommit in i tentan.]{.content-visible when-meta="exam.has_access_code"}[Kontrollera att alla kommer in i tentan.]{.content-visible unless-meta="exam.has_access_code"}
+
+{{< pagebreak >}}
+
+## Under tentan
+
+| Det här händer | Gör så här |
+|:---|:-----|
+| En student startar om datorn eller behöver logga in igen | Studenten tar med datorn till dig, får sin mobil, dubbelklickar på SEB-filen och loggar in. Ta tillbaka mobilen. [Frågar Canvas efter åtkomstkoden igen: skriv in den åt studenten.]{.content-visible when-meta="exam.has_access_code"} Tentan fortsätter där den var, men tiden har gått. **Anteckna tiden på avprickningslistan.** |
+| SEB eller datorn hänger sig | Håll in datorns strömknapp tills den stängs av, och starta den igen. Gör sedan som ovan. |
+| Nätet försvinner | Anslut igen med nätverksikonen i SEB:s verktygsfält längst ned, och ladda om sidan. |
+| SEB visar att en sida är blockerad | Tryck på ![](seb_home_button.png){height=0.95em} längst upp till vänster, så visas startsidan. Hjälper det inte: ring läraren och läs upp adressen på sidan. |
+| En student måste avbryta tentan | Studenten lämnar in det som finns och visar kontrollordet. Går det inte: stäng SEB med avslutslösenordet och anteckna tiden. |
+| En skärm visar något annat än SEB | Till exempel ett skrivbord med Startknapp eller en vanlig webbläsare. Anteckna namn, tid och vad du såg, och säg till läraren. |
+| En student går utan att visa kontrollordet | Anteckna namn och tid: *utan kontrollord*. |
+
+: {tbl-colwidths="[32,68]"}
+
+## När en student är klar
+
+1. Studenten lämnar in tentan, trycker på ![](seb_home_button.png){height=0.95em} längst upp till vänster, öppnar *Jag har lämnat in* på startsidan och räcker upp handen. Sidan går bara att öppna efter inlämningen. Är den låst: vänta lite och ladda om den.
+2. Kontrollera att SEB:s verktygsfält syns längst ned, och att kontrollordet på sidan är `{{< meta exam.control_word >}}`.
+3. Pricka av studenten på listan och anteckna tiden.
+4. Studenten klickar på *Avsluta SEB*, svarar *Ja*, får tillbaka mobilen och går.
+
+## När tiden är slut, kl.\ {{< meta exam.end >}}
+
+Canvas stänger tentan och lämnar in det som finns. De som är kvar gör som i *När en student är klar*. Går sidan inte att öppna: skriv *sluttid* på listan, och stäng SEB med avslutslösenordet.
+
+## Efter tentan
+
+Lämna avprickningslistan och den här guiden till läraren. Tiderna jämförs med tentans logg i Canvas, som visar om någon har öppnat tentan utanför SEB.

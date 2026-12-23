@@ -453,7 +453,9 @@ _LAYOUTS = {}
 
 
 def _layout(content_root):
-    """The course layout, read once per root for a whole-course check."""
+    """The course layout, read once per root for one check. validate_path and validate_exams
+    begin by forgetting the last one: the course may have changed since, as when an exam
+    sitting is closed."""
     key = os.path.normcase(os.path.abspath(content_root or '.'))
     if key not in _LAYOUTS:
         _LAYOUTS[key] = load_layout(content_root or '.')
@@ -722,7 +724,7 @@ def _check_cross_link(report, abs_target, shown):
 
 def _check_quiz(report, file_path, kind, canvas_meta, raw_text=None):
     """Validate quiz questions using the real parser the sync uses."""
-    from handlers.qmd_quiz_parser import parse_qmd_quiz, _extract_question_blocks
+    from handlers.qmd_quiz_parser import parse_qmd_quiz, question_points, _extract_question_blocks
 
     if file_path.lower().endswith(".json"):
         try:
@@ -754,13 +756,19 @@ def _check_quiz(report, file_path, kind, canvas_meta, raw_text=None):
         report.error("quiz has no questions.")
         return
 
+    item_points = 0
+    for i, q in enumerate(questions, start=1):
+        try:
+            item_points += question_points(q)
+        except ValueError as e:
+            report.error(f"{q.get('question_name') or f'question {i}'}: {e}.")
+
     if kind == "new_quiz" and canvas_meta.get("hide_in_gradebook"):
         # A New Quiz's gradebook points come from its items, not just the
         # `points` key - and questions default to 1 point each. The hide is
         # applied while the quiz is still empty, so Canvas accepts it and the
         # items push the points up afterwards, leaving a state it would have
         # refused outright.
-        item_points = sum(float(q.get("points_possible") or 0) for q in questions)
         if item_points:
             report.error(
                 f"hide_in_gradebook needs the quiz to be worth 0, but its questions "
@@ -1071,6 +1079,24 @@ def _check_sittings(root, layout):
     return reports
 
 
+def validate_exams(content_root):
+    """The reports of ``cqs check`` that concern exam sittings, for the Exams panel (#69):
+    each sitting's files and _module.yml, the [exam] settings, and pages elsewhere that
+    link seb:quit or a closed sitting's .seb."""
+    from handlers.exam_sitting import find_sittings
+    _LAYOUTS.clear()
+    root = os.path.abspath(content_root)
+    layout, handlers = _layout(root), build_handlers()
+    sittings = find_sittings(root, layout)
+    dirs = {os.path.normcase(s.path) for s in sittings}
+    reports = [validate_file(s.file(f), root, handlers) for s in sittings for f in s.items
+               if os.path.splitext(f)[1].lower() in _CHECKABLE]
+    reports += [r for r in _check_module_settings(root, layout)
+                if os.path.normcase(os.path.dirname(r.path)) in dirs]
+    reports += _check_sittings(root, layout) + _check_exam_settings(root, layout)
+    return [r for r in reports if r.issues]
+
+
 def _check_exam_settings(root, layout):
     """The [exam] and [seb] settings in config.toml, which is not a content file (#79, #80)."""
     from handlers.exam_settings import load_exam_settings
@@ -1154,6 +1180,7 @@ _CHECKABLE = {".qmd", ".md", ".json"}
 
 def validate_path(target, content_root=None):
     """Validate a single file or an entire content directory."""
+    _LAYOUTS.clear()
     target = os.path.abspath(target)
     handlers = build_handlers()
     one_file = os.path.isfile(target)

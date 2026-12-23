@@ -6,9 +6,12 @@ quiz is submitted. It shows a control word; the student raises their hand and sh
 it to the exam supervisor, who ticks them off as done, before quitting SEB.
 """
 
+import json
 import os
 import re
 import secrets
+
+from handlers.exam_sitting import PEOPLE_KEYS, ExamBlock
 
 FILE_NAMES = {
     'swedish': ('seb_start.qmd', 'tentaquiz.qmd', 'kvitto.qmd'),
@@ -93,6 +96,17 @@ ACCESS_CODE_NOTE = {
     'english': 'the exam supervisor gives it out. For an exam without a code write "" here: '
                'if the line is deleted, Canvas keeps the code',
 }
+
+
+def quit_password(language, unlike=''):
+    """The password that closes SEB in an emergency, such as ``kolv42``: the exam
+    supervisor types it on a student's computer, so it is short and easy to spell.
+
+    No word from ``unlike``, the sitting's access code, which stands on the board.
+    """
+    known = str(unlike).split('-')
+    words = [w for w in _CODE_WORDS[language] if len(w) <= 6 and w not in known]
+    return f"{secrets.choice(words)}{secrets.randbelow(90) + 10}"
 
 
 def quit_token():
@@ -281,8 +295,43 @@ QUIZ_HEADER = {
 }
 
 
-def module_settings(kind, token, seb_file, also_allow=()):
-    allow = '[' + ', '.join(f'"{a}"' for a in also_allow) + ']'
+NO_EXTENDED_TIME = {'swedish': 'Ingen student har förlängd skrivtid.',
+                    'english': 'No student has extended writing time.'}
+
+
+def cover_settings(language, earlier=None):
+    """The lines of the exam: block that are for the cover sheet, without their indent. The credits
+    and the points are the same as in ``earlier``, the exam: block of the exam that is copied. Not every
+    cover sheet asks for the other grades, so they have a line only when that exam had them."""
+    points = (earlier or ExamBlock()).cover
+    return [f'credits: {json.dumps(points["credits"], ensure_ascii=False)}                '
+            '# on the cover sheet, such as 4 hp; empty: those of the whole course',
+            '# For the cover sheet, which has a dotted line for each one that is empty:',
+            'room: ""                   # where the exam is',
+            'students: ""               # how many students',
+            f'extended_time: ""          # who has it, or "{NO_EXTENDED_TIME[language]}"',
+            f'pass_points: "{points["pass_points"]}"            # points needed to pass',
+            *(f'{name}: "{points[name]}"              # points needed for grade {name[-1]}'
+              for name in ('grade_4', 'grade_5') if points[name])]
+
+
+def people_settings(earlier=None):
+    """The lines of the exam: block with this exam's own examiner and contact person, the same as
+    in ``earlier``, without their indent."""
+    own = earlier or ExamBlock()
+    examiner, contact, phone = (json.dumps(getattr(own, name), ensure_ascii=False) for name in PEOPLE_KEYS)
+    return ['# When these are empty, the ones under [exam] in config.toml are used:',
+            f'examiner: {examiner}',
+            f'contact: {contact}                # whom the exam supervisor calls',
+            f'contact_phone: {phone}          # their phone number, in quotes']
+
+
+def module_settings(language, kind, token, password, seb_file, computers='both', earlier=None):
+    """The _module.yml of a new sitting. ``earlier`` is the exam: block of the one it is copied from."""
+    earlier = earlier or ExamBlock()
+    allow = '[' + ', '.join(f'"{a}"' for a in earlier.also_allow) + ']'
+    to_fill_in = '\n'.join(f'  {line}' for line in (*cover_settings(language, earlier),
+                                                    *people_settings(earlier)))
     return f"""# An exam sitting under Safe Exam Browser. See the user guide, "Exam sittings".
 # Students go through the module in order: the start page, the quiz, and the receipt
 # page, which stays locked until the quiz is submitted.
@@ -290,7 +339,10 @@ require_sequential_progress: true
 exam:
   kind: {kind}
   quit_token: {token}           # makes this sitting's quit URL; leave it as it is
+  quit_password: {password}            # closes SEB in an emergency; only for the exam supervisor
   seb_file: "{seb_file}"
   also_allow: {allow}              # more pages SEB may open, e.g. a formula sheet
+  computers: {computers}            # own, loan or both: what the students write on, for the guides
+{to_fill_in}
   state: open
 """

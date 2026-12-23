@@ -1,0 +1,72 @@
+# Supervisor guide: {{< meta exam.name >}}
+
+{{< meta exam.course >}}, {{< meta exam.date >}}, {{< meta exam.start >}}–{{< meta exam.end >}}. The students write on [their own [or borrowed]{.content-visible when-meta="exam.loan_computer"} computers]{.content-visible when-meta="exam.own_computer"}[borrowed computers]{.content-visible unless-meta="exam.own_computer"} in Safe Exam Browser (SEB), which locks the computer so that they can reach only the exam. [This is a dry run, which gives no points.]{.content-visible when-meta="exam.dry_run"}
+
+**This guide contains the exam's codes. Do not show it to the students.**
+
+## Codes and contact
+
+::: {.content-visible when-meta="exam.has_access_code"}
+Access code `{{< meta exam.access_code >}}`
+
+:   Opens the exam. Write it on the board when the exam starts, and erase it when everyone is in.
+:::
+
+Control word `{{< meta exam.control_word >}}`
+
+:   Appears on the student's screen when the exam is submitted. Do not tell the students.
+
+Quit password `{{< meta exam.quit_password >}}`
+
+:   Only in an emergency: closes SEB without the exam being submitted. Press the quit button at the bottom right of SEB and type the password.
+
+The teacher: {{< meta exam.contact >}}, {{< meta exam.contact_phone >}}
+
+:   Call if the technology fails and this guide is not enough.
+
+## Before the start
+
+1. The student double-clicks the SEB file, `{{< meta exam.seb_file >}}`. SEB starts and locks the computer. If someone does not have the file: [it is downloaded in Canvas, from {{< meta exam.link_page >}}, in an ordinary web browser.]{.content-visible when-meta="exam.linked"}[call the teacher.]{.content-visible unless-meta="exam.linked"}
+2. The student logs in to Canvas and approves on the phone. The exam's start page in Canvas then appears, *{{< meta exam.start_page >}}*. The student waits there until the exam starts.
+3. Collect the phone after the login, not before: it is needed to log in.
+4. Check that every screen shows SEB: it fills the whole screen, SEB's own toolbar is at the bottom, and there is no Start button.
+5. Tell the students:
+    - “If the computer should restart for any reason, raise your hand and bring it here. You need your phone to log in again.”
+    - “When you have submitted, open the page I have submitted, raise your hand and show the control word. Do not close SEB until I have seen it.”
+
+## When the exam starts, at {{< meta exam.start >}}
+
+1. Make sure that all phones are collected.
+2. [Write the access code on the board. The student clicks *the exam* on the start page and types the code. The button below the code is called *Submit*, but it only opens the exam.]{.content-visible when-meta="exam.has_access_code"}[Say that the exam has started. The student clicks *the exam* on the start page.]{.content-visible unless-meta="exam.has_access_code"}
+3. [Erase the code when everyone has got into the exam.]{.content-visible when-meta="exam.has_access_code"}[Check that everyone gets into the exam.]{.content-visible unless-meta="exam.has_access_code"}
+
+{{< pagebreak >}}
+
+## During the exam
+
+| What happens | What to do |
+|:---|:-----|
+| A student restarts the computer or needs to log in again | The student brings the computer to you, gets their phone, double-clicks the SEB file and logs in. Take the phone back. [If Canvas asks for the access code again, type it for the student.]{.content-visible when-meta="exam.has_access_code"} The exam goes on where it was, but the time has run. **Note the time on the attendance list.** |
+| SEB or the computer hangs | Hold in the computer's power button until it turns off, and start it again. Then do as above. |
+| The network is lost | Connect again with the network icon in SEB's toolbar at the bottom, and reload the page. |
+| SEB says that a page is blocked | Press ![](seb_home_button.png){height=0.95em} at the top left to go to the start page. If that does not help, call the teacher and read out the address on the page. |
+| A student must stop the exam | The student submits what there is and shows the control word. If that is not possible, close SEB with the quit password and note the time. |
+| A screen shows something else than SEB | For example a desktop with a Start button, or an ordinary web browser. Note the name, the time and what you saw, and tell the teacher. |
+| A student leaves without showing the control word | Note the name and the time: *no control word*. |
+
+: {tbl-colwidths="[32,68]"}
+
+## When a student is done
+
+1. The student submits the exam, presses ![](seb_home_button.png){height=0.95em} at the top left, opens *I have submitted* on the start page and raises their hand. The page opens only after submitting. If it is locked, wait a moment and reload it.
+2. Check that SEB's toolbar is at the bottom of the screen, and that the control word on the page is `{{< meta exam.control_word >}}`.
+3. Tick the student off on the list and note the time.
+4. The student clicks *Quit SEB*, answers *Yes*, gets the phone back and leaves.
+
+## When the time is up, at {{< meta exam.end >}}
+
+Canvas closes the exam and submits what there is. Those still in the room do as in *When a student is done*. If the page cannot be opened, write *time up* on the list and close SEB with the quit password.
+
+## After the exam
+
+Give the attendance list and this guide to the teacher. The times are compared with the exam's log in Canvas, which shows whether anyone has opened the exam outside SEB.

@@ -13,6 +13,7 @@ import { registerSidebarViews } from './providers/sidebarTreeView';
 import { openNewProjectPanel } from './providers/newProjectPanel';
 import { openCourseBoard } from './providers/courseBoardPanel';
 import { openCalendar } from './providers/calendarPanel';
+import { openExams } from './providers/examsPanel';
 import { openOutlookHelp } from './providers/outlookHelpPanel';
 import { openGradeRollupPanel } from './providers/gradeRollupPanel';
 import { showWelcomeIfNeeded } from './providers/welcomePanel';
@@ -80,6 +81,9 @@ export function activate(context: vscode.ExtensionContext) {
     ),
     vscode.commands.registerCommand('cqs.openCalendar', (course?: unknown) =>
       openCalendar(context, course)
+    ),
+    vscode.commands.registerCommand('cqs.openExams', (course?: unknown) =>
+      openExams(context, course)
     ),
     vscode.commands.registerCommand('cqs.publishCalendar', () =>
       publishCalendar(context.extensionPath)

@@ -39,6 +39,21 @@ def reset_globals():
     yield
 
 
+@pytest.fixture(autouse=True)
+def guides_without_quarto(request, monkeypatch):
+    """Quarto takes seconds to make the guides of an exam sitting, and many tests make a
+    sitting. Only tests marked quarto or canvas get real ones; the others get a file with
+    the mark, which is all that the code reads in a guide."""
+    if request.node.get_closest_marker("quarto") or request.node.get_closest_marker("canvas"):
+        return
+    from handlers import exam_guides
+
+    def render(merged, path):
+        with open(path, "wb") as f:
+            f.write(b"%PDF-1.7 " + merged.mark.encode())
+    monkeypatch.setattr(exam_guides, "_render", render)
+
+
 @pytest.fixture
 def fixtures_dir():
     """Return the path to the tests/fixtures/ directory."""

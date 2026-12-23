@@ -1,0 +1,71 @@
+# {{< meta exam.name >}} in Safe Exam Browser
+
+You take the exam in {{< meta exam.course >}} on {{< meta exam.date >}}, {{< meta exam.start >}}–{{< meta exam.end >}}. It runs in Safe Exam Browser (SEB), which locks the computer so that you can reach only the exam. [This is a dry run: it gives no points, and shows that everything works before the real exam.]{.content-visible when-meta="exam.dry_run"}
+
+## Bring to the exam
+
+Bring your phone, which you need to approve the login, and your username and password for Canvas. [If you write on your own computer, bring it charged, with SEB installed, and its charger.]{.content-visible when-meta="exam.own_computer"}[You write on a borrowed computer, where SEB is installed already.]{.content-visible unless-meta="exam.own_computer"}
+
+::: {.content-visible when-meta="exam.own_computer"}
+## Install SEB at home
+
+[This is for you who write on your own computer. The borrowed computers have SEB already.]{.content-visible when-meta="exam.loan_computer"} Do it a few days before the exam: the installation may need to restart the computer.
+
+1. Go to [safeexambrowser.org](https://safeexambrowser.org), choose *Download* and then *Windows*.
+2. Install the program. If the computer asks for administrator rights, answer *Yes*.
+3. Restart the computer if the installation asks you to.
+
+The steps are for Windows. If you have another computer, ask the teacher in good time.
+:::
+
+## Get the SEB file
+
+The SEB file is called `{{< meta exam.seb_file >}}` and starts SEB with your exam. [On a borrowed computer you get it once you have come to the exam.]{.content-visible when-meta="exam.loan_computer"}
+
+::: {.content-visible when-meta="exam.linked"}
+1. Open the course in Canvas in an ordinary web browser, such as Edge.
+2. Click *Download the SEB file* on {{< meta exam.link_page >}}. Canvas shows the file: click *Download*.
+3. Move the file from *Downloads* to the desktop.
+:::
+
+::: {.content-visible unless-meta="exam.linked"}
+The teacher gives you the file. Put it on the computer's desktop.
+:::
+
+::: {.content-visible when-meta="exam.own_computer"}
+**Do not open the file before the exam.** That starts SEB, which locks the computer. If it has happened already: hold in the computer's power button until it turns off, and start it again.
+
+{{< pagebreak >}}
+:::
+
+## Start SEB and log in
+
+1. Connect the computer to the network. [On a borrowed computer, get the SEB file now.]{.content-visible when-meta="exam.loan_computer"} Save your work and close all programs.
+2. Double-click the SEB file. If Windows asks whether SEB may make changes, or SEB asks whether other programs may be closed, answer *Yes*.
+3. SEB starts, fills the whole screen and has a toolbar of its own at the bottom. Log in to Canvas with your student account and approve on your phone.
+4. The exam's start page in Canvas now appears, *{{< meta exam.start_page >}}*. Switch off the phone and give it to the exam supervisor.
+5. Wait on the start page until the exam supervisor says that the exam has started.
+
+## Take the exam
+
+1. Click *the exam* on the start page, under the heading *1. Open the exam*.
+2. If Canvas asks for a code, type the code on the board, exactly as it is written, and click *Submit*. That button only opens the exam, it does not submit it.
+3. Start the quiz and answer the questions. The writing time is {{< meta exam.minutes >}} minutes, and the exam closes at {{< meta exam.end >}}.
+4. When you are done, submit the exam and confirm.
+
+## When you have submitted
+
+1. Press the ![](seb_home_button.png){height=0.95em} button at the top left of SEB. That takes you back to the start page.
+2. Click *I have submitted*. If the page is locked, wait half a minute and reload it.
+3. The page shows a control word in a frame. Raise your hand and show the word to the exam supervisor, who ticks you off as done.
+4. Once the supervisor has seen the word, click *Quit SEB* and answer *Yes*. Do not close SEB before that.
+5. Collect your phone from the exam supervisor. You may now leave.
+
+## If something goes wrong
+
+Raise your hand. Do not restart the computer yourself.
+
+- **If the computer should restart for any reason, or SEB close:** take the computer to the exam supervisor. You need your phone to log in again. The quiz goes on where you were, but the time runs meanwhile.
+- **SEB says that a page is blocked:** press ![](seb_home_button.png){height=0.95em} to go to the start page.
+- **The network is lost:** connect again with the network icon in SEB's toolbar at the bottom, and reload the page.
+- **SEB asks for a password to quit:** only the exam supervisor has it.

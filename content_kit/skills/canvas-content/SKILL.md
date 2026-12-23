@@ -25,7 +25,7 @@ correctly; the developer runs the sync.
 ## Rules of engagement
 
 1. **Never sync.** Do not run `cqs sync`, `cqs import`, `cqs purge`, `cqs rollup`,
-   `cqs exam seb`, `cqs exam open`, `cqs exam close`,
+   `cqs exam seb`, `cqs exam open`, `cqs exam close`, `cqs exam delete`,
    `sync_to_canvas.py`, `import_from_canvas.py`, `purge_course.py`,
    `run_sync_here.bat`, or anything else that contacts Canvas.
    Pushing to a live course is always the developer's call. Write files and stop.
@@ -132,14 +132,37 @@ graphics/                 not listed in _modules.yml, so never a module
 - **An exam under Safe Exam Browser is a sitting folder** whose `_module.yml` has an
   `exam:` block: a start page, the New Quiz, and a receipt page that links `seb:quit`.
   The teacher makes one with `cqs exam new` (local only; you may run it when asked).
+  `cqs exam status --offline` shows where each sitting is, from the files alone.
   Write the questions into its quiz and leave the rest of the shape alone: the order of
   the three items, the quiz's `completion_requirement: must_submit`, and `seb:quit` on
-  the receipt page only. `cqs check` checks the sitting. See `reference/frontmatter.md`.
-  `cqs exam seb` puts a box with the `.seb` download link on the front page, between two
-  `<!-- cqs exam seb: ... -->` comment lines; leave the box and its comments as they are,
-  since `cqs exam close` finds them by those lines and takes the box out.
-  What the teacher wants for every sitting, such as a random access code or no box on the
-  front page, is set under `[exam]` in `config.toml`: see the same reference.
+  the receipt page only. Once there is a `.seb` file, leave the titles of the two pages
+  too: Canvas makes a page's address from its title, and the file holds the address.
+  `cqs check` checks the sitting. See `reference/frontmatter.md`.
+  `cqs exam seb` and `cqs exam link` put a box with the `.seb` download link on the front page,
+  between two `<!-- cqs exam seb: ... -->` comment lines; leave the box and its comments as
+  they are, since `cqs exam close` finds them by those lines and takes the box out.
+  The three PDFs in the folder are a guide for the students, one for the exam supervisor, and
+  the exam's cover sheet. The hours, the number of questions and their points added up come from
+  the quiz. The room, the number of students, extended time, the points to pass,
+  the examiner and whom the supervisor calls go in `_module.yml`; until then they are dotted
+  lines, so ask the teacher and never make them up. The last two can be in `config.toml`
+  instead, for every exam. An exam on a part of the course has its own `credits` in `_module.yml`,
+  such as `4 hp`; without them the cover sheet shows the whole course's.
+  The teacher has a form for this in the Exams panel, *Edit settings*.
+  `cqs exam settings "Tentamen" --room "E2 401"` writes the same, and without an option it shows
+  what there is. It also changes the exam's hours (`--start`, `--end`, `--time-limit`), which
+  are in the quiz file. To change what a PDF says, run `cqs exam guides --edit student` (or
+  `supervisor`, or `cover`) and edit the `.qmd` it names. The comment at the top of that file
+  lists what can be filled in, and `cqs exam guides` makes the PDFs. All of it is local. The
+  supervisor's guide has the exam's codes: never link it or list it.
+  A course can also have the school's Word form for the cover sheet, `_forsattsblad.docx` in
+  `_exam_templates/` (`_cover_sheet.docx` in an English course). Each sitting then has a filled-in
+  `.docx` too. Teachers change that one by hand, so leave it alone, and never use `--force` on
+  it unless the teacher asks for that.
+  What the teacher wants for every sitting, such as a random access code or whose computers
+  the students write on, is set under `[exam]` in `config.toml`: see the same reference. Change
+  it with `cqs exam defaults`, not by hand: an edit of `config.toml` can make the next sync send
+  the whole course again.
 
 ### `NN_` prefixes (older courses)
 
