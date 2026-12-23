@@ -609,7 +609,11 @@ list as the table and a block quote as the frame, so that the text a teacher edi
 Markdown. The logo comes from the course (`[branding] logo`); none is in this repository.
 The total points are added up with `question_points()` in `qmd_quiz_parser.py`, which gives each
 question what the sync sends for it. `points` in the quiz file is the gradebook's total: 0 for a dry
-run, and in an exam copied from another one that exam's.
+run, and in an exam copied from another one that exam's. Canvas does not add up the questions, so
+`total_problem()` in `exam_sitting.py` compares the two, and `cqs check` and the card say when a real
+exam's total is missing or is another number. Saying it is all the tool does. The sync sends `points`
+as it is, and must not correct it or send a sum of its own: a 0 is often meant, and the file and
+Canvas would no longer say the same.
 
 The cover sheet in Word (`exam_word.py`) is a form that the teacher puts in the course, with
 `{{exam.date}}` and so on in it. The tool fills those in directly in the file's XML, and leaves

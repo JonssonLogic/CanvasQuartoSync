@@ -137,6 +137,8 @@ graphics/                 not listed in _modules.yml, so never a module
   the three items, the quiz's `completion_requirement: must_submit`, and `seb:quit` on
   the receipt page only. Once there is a `.seb` file, leave the titles of the two pages
   too: Canvas makes a page's address from its title, and the file holds the address.
+  In a real exam, `points` in the quiz file is what its questions add up to, since Canvas does
+  not add them up. A dry run keeps `points: 0`.
   `cqs check` checks the sitting. See `reference/frontmatter.md`.
   `cqs exam seb` and `cqs exam link` put a box with the `.seb` download link on the front page,
   between two `<!-- cqs exam seb: ... -->` comment lines; leave the box and its comments as

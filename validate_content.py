@@ -724,6 +724,7 @@ def _check_cross_link(report, abs_target, shown):
 
 def _check_quiz(report, file_path, kind, canvas_meta, raw_text=None):
     """Validate quiz questions using the real parser the sync uses."""
+    from handlers.exam_sitting import total_problem
     from handlers.qmd_quiz_parser import parse_qmd_quiz, question_points, _extract_question_blocks
 
     if file_path.lower().endswith(".json"):
@@ -756,25 +757,32 @@ def _check_quiz(report, file_path, kind, canvas_meta, raw_text=None):
         report.error("quiz has no questions.")
         return
 
-    item_points = 0
+    worth = []
     for i, q in enumerate(questions, start=1):
         try:
-            item_points += question_points(q)
+            worth.append(question_points(q))
         except ValueError as e:
             report.error(f"{q.get('question_name') or f'question {i}'}: {e}.")
+    item_points = sum(worth)
 
     if kind == "new_quiz" and canvas_meta.get("hide_in_gradebook"):
         # A New Quiz's gradebook points come from its items, not just the
         # `points` key - and questions default to 1 point each. The hide is
         # applied while the quiz is still empty, so Canvas accepts it and the
         # items push the points up afterwards, leaving a state it would have
-        # refused outright.
+        # refused outright. (Seen since: Canvas keeps `points: 0` as the total
+        # with items worth 2. Nobody has tried a hide on such a quiz.)
         if item_points:
             report.error(
                 f"hide_in_gradebook needs the quiz to be worth 0, but its questions "
                 f"total {item_points:g} points (each defaults to 1). Add "
                 f"points_possible=\"0\" to every question, or drop hide_in_gradebook."
             )
+    elif kind == "new_quiz" and len(worth) == len(questions):
+        exam = load_module_settings(os.path.dirname(os.path.abspath(file_path))).exam
+        problem = total_problem(exam, canvas_meta, item_points)
+        if problem:
+            report.warn(problem)
 
     for i, q in enumerate(questions, start=1):
         label = q.get("question_name") or f"question {i}"

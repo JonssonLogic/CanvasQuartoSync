@@ -89,10 +89,10 @@ sets `omit_from_final_grade` for you, but it cannot work around the points const
 with points assigned it skips the setting, warns, and syncs everything else, so the item
 stays visible in the gradebook. Removing the key from a file puts the column back.
 
-On a **New Quiz**, "0 points" includes the questions - a New Quiz is worth whatever its
-items add up to, and each question defaults to **1 point** when you don't say otherwise.
-A hidden New Quiz therefore needs `points_possible="0"` on every single question, not
-just `points: 0` in the frontmatter. `check_content` catches this.
+On a **New Quiz**, "0 points" includes the questions, and each question defaults to
+**1 point** when you don't say otherwise. A hidden New Quiz therefore needs
+`points_possible="0"` on every single question, not just `points: 0` in the frontmatter.
+`check_content` catches this.
 
 Available on `assignment` and `new_quiz` only.
 
@@ -110,6 +110,16 @@ reach the gradebook at all. For a graded classic quiz that shouldn't count,
 
 A New Quiz appears in Canvas as an assignment, not a quiz. It shows in the assignment
 list and the gradebook accordingly. This is Canvas's design, not a bug.
+
+## A New Quiz's total is `points`, not the sum of its questions
+
+Canvas shows the `points` in the frontmatter as the total and adds nothing up: with
+`points: 10` and questions for 6 it shows 10. Without the line the sync sends no total. So
+when you write or change questions in a graded New Quiz, write what they add up to.
+`check_content` compares the two in an exam sitting only. A dry run and a practice quiz are
+often worth 0 on purpose: leave a 0 alone, whatever the questions are worth.
+
+A classic quiz gets its total from its questions, and ignores `points`.
 
 ## Time limits use different units
 

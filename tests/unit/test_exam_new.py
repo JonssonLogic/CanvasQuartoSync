@@ -165,6 +165,26 @@ class TestNew:
         _new(monkeypatch, course, "Provkörning", "--date", "2027-01-08", "--kind", "dry-run")
         assert _quiz(course, "Provkörning 2027-01-08").metadata["canvas"]["points"] == 0
 
+    @pytest.mark.parametrize("kind, points", [
+        ([], {}), (["--kind", "exam"], {}), (["--kind", "dry-run"], {"points": 0})])
+    def test_the_0_of_a_dry_run_is_not_copied_to_a_real_exam(self, course, monkeypatch, kind, points):
+        """The real exam would be worth nothing in Canvas."""
+        _new(monkeypatch, course, "Provkörning", "--date", "2027-01-08", "--kind", "dry-run", "--start", "08:15")
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15", "--from", "Provkörning", *kind)
+        meta = _quiz(course, "Tentamen 2027-01-15").metadata["canvas"]
+        assert {k: v for k, v in meta.items() if k == "points"} == points
+        assert meta["unlock_at"] == "2027-01-15T08:15"              # the rest is copied
+
+    @pytest.mark.parametrize("kind, points", [("exam", 40), ("dry-run", 40), ("exam", 0)])
+    def test_a_total_that_somebody_wrote_is_copied(self, course, monkeypatch, kind, points):
+        _new(monkeypatch, course, "Första", "--date", "2027-01-08", "--kind", kind)
+        q = course / "Första 2027-01-08" / "tentaquiz.qmd"
+        text = q.read_text(encoding="utf-8").replace("  points: 0\n", "")
+        q.write_text(text.replace("  type: new_quiz\n", f"  type: new_quiz\n  points: {points}\n"), encoding="utf-8")
+        for name, options, total in (("Omtenta", [], points), ("Prov", ["--kind", "dry-run"], 0)):
+            _new(monkeypatch, course, name, "--date", "2027-03-20", "--from", "Första", *options)
+            assert _quiz(course, f"{name} 2027-03-20").metadata["canvas"]["points"] == total
+
     def test_english_names(self, course, monkeypatch):
         (course / "config.toml").write_text(CONFIG.format(lang="english"), encoding="utf-8")
         _new(monkeypatch, course, "Exam", "--date", "2027-01-15")

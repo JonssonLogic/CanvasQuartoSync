@@ -497,7 +497,8 @@ terminal. `cqs exam status` shows where each sitting is and what to do next; it 
     shorter than the time between them; `--computers own` or `loan` says that the students
     write on their own computers, or on borrowed ones; `--kind re-exam` or `dry-run` (worth 0
     points); `--from "Tentamen"` copies an earlier sitting's quiz settings and its own texts
-    for the papers, and `--with-questions` its questions too.
+    for the papers, and `--with-questions` its questions too. A real exam made from a dry run
+    does not get its 0 points.
     **An access code is optional.** `--access-code` gives the quiz a random code of two
     engineering words and a number, such as `kugghjul-moment-538` (`gear-torque-538` in a
     course in English). Or set `access_code = true` in `config.toml` (below) to give every
@@ -506,7 +507,12 @@ terminal. `cqs exam status` shows where each sitting is and what to do next; it 
     type it exactly as it is written, in lower case and with the hyphens. A re-exam made with
     `--from` never gets the exam's code, which students know: if the exam had one, the
     re-exam gets a new one (`--no-access-code`: none).
-2.  **Write the questions**, then `cqs check`.
+2.  **Write the questions, and what they add up to,** such as `points: 40` under `canvas:` in
+    the quiz file. Then `cqs check`. Canvas shows that number as the exam's total, and does not
+    add up the questions itself. `cqs check` and the exam's card in the Exams panel warn when a
+    real exam has no `points` line, or when its questions add up to something else. They only say
+    so: the sync sends the number as you wrote it, and never changes it. A dry run is worth 0, and
+    gets no such warning.
 3.  **Sync.** The module, pages and quiz are created unpublished: students see nothing. You
     can sync before the questions are written, which gives you the `.seb` file early (next
     step), and again when they are.
@@ -592,7 +598,8 @@ Every sitting folder has three PDFs, to send or print:
 *   **The rest of the cover sheet comes from the quiz:** the day and the hours, how many
     questions there are, the total points, and the permitted aids, which are the quiz's
     calculator and the pages in `also_allow`. The total is the points of all the questions added
-    up. It is not `points` in the quiz file, which is the total in Canvas's gradebook.
+    up. `points` in the quiz file is the total in Canvas's gradebook: `cqs check` warns when the
+    two differ in a real exam.
 *   **`computers` decides what they describe.** Students with their own computers install SEB
     at home, and bring the `.seb` file with them. Borrowed computers have SEB, and get the file
     in the exam room.
@@ -1432,7 +1439,7 @@ Settings shared by both formats and both engines (specified in `canvas` frontmat
 | `description_file` | String | Path to `.qmd` description (Classic only) |
 | `show_correct_answers` | Boolean | Classic only |
 | `quiz_type` | String | Classic only: `practice_quiz`, `assignment`, `graded_survey`, `survey` |
-| `points` | Float | New Quizzes only: total points possible |
+| `points` | Float | New Quizzes only: the total in the gradebook. Canvas does not add up the questions, so write what they are worth together |
 | `instructions` | String | New Quizzes only: text shown to students before the quiz starts |
 | `grading_type` | String | New Quizzes only: `points` (default), `percentage`, `pass_fail`, `letter_grade`, `gpa_scale`, `not_graded` |
 | `shuffle_questions` | Boolean | New Quizzes only |
@@ -1687,8 +1694,8 @@ Each card shows how far the sitting has come and says what to do next:
     shows everything that will go. An exam that students have submitted is not deleted: close
     it instead.
 *   **Problems** stand on the card, with a link to the file to fix: what `cqs check` finds,
-    and what differs in Canvas. When a step should wait, the panel says why, and asks if
-    you want to go on anyway.
+    such as total points that do not match the questions, and what differs in Canvas. When a
+    step should wait, the panel says why, and asks if you want to go on anyway.
 *   **For the exam supervisor** holds the codes that are in the supervisor's guide: the access
     code (if there is one), the control word and the quit password.
 

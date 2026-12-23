@@ -186,6 +186,28 @@ def is_points(text):
     return not text or bool(re.fullmatch(r'\d+([.,]\d+)?', text))
 
 
+def total_problem(exam, meta, total):
+    """What is wrong with ``points`` in the quiz file of a real exam, or None. ``meta`` is the quiz's
+    ``canvas:`` block, and ``total`` its questions' points added up.
+
+    ``points`` is the total in Canvas, which adds nothing up itself: with ``points: 10`` and questions
+    for 6 it shows 10. The number is the teacher's, so the sync sends it as it is, and this only says
+    when it looks wrong. A dry run is worth 0 on purpose, and a closed exam is only a record.
+    """
+    if exam is None or exam.closed or exam.kind == 'dry-run':
+        return None
+    points, total = meta.get('points'), f"{total:.10g}"
+    if points is None:
+        return ("this exam has no points line under canvas:, so the sync gives Canvas no total for it. "
+                + ("All its questions are worth 0: give them their points, write the total there, then sync."
+                   if total == '0' else
+                   f"The questions add up to {total}: write points: {total} there, then sync."))
+    if isinstance(points, bool) or not isinstance(points, (int, float)) or f"{points:.10g}" == total:
+        return None                             # what is no number is an error of its own
+    return (f"Canvas gets points: {points:.10g} as this exam's total, but the questions add up to {total}. "
+            "Correct the one that is wrong, then sync.")
+
+
 def quit_url(host, course_id, token):
     """The quit URL of a sitting: on the receipt page as seb:quit, and in the .seb."""
     host = host.rstrip('/')

@@ -657,6 +657,8 @@ def cmd_new(args):
     kind = args.kind or ('re-exam' if earlier else 'exam')
     if kind == 'dry-run':
         meta['points'] = 0
+    elif earlier and earlier.exam.kind == 'dry-run' and not meta.get('points'):
+        meta.pop('points', None)            # a real exam is worth something: cqs check asks for it
     meta['completion_requirement'] = 'must_submit'
 
     start_file, quiz_file, receipt_file = t.FILE_NAMES[language]

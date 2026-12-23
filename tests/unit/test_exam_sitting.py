@@ -1,5 +1,6 @@
 """Exam sittings: the exam: block, the sitting's shape, seb:quit (#68)."""
 
+import json
 import plistlib
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -263,6 +264,85 @@ class TestChecks:
         d = _course(tmp_path)
         report, = validate_path(str(d / "kvitto.qmd"), str(tmp_path))
         assert not any("seb:quit" in i.message or "not found" in i.message for i in report.issues)
+
+
+class TestTheTotalPoints:
+    """Canvas shows ``points`` in the quiz file as the exam's total, and adds nothing up itself. The
+    number is the teacher's: the sync sends it as it is, and cqs check says when it looks wrong."""
+
+    def _found(self, root, points, *worth, block=EXAM_BLOCK, state="open", extra=""):
+        """What cqs check says of an exam's quiz: with this total, and questions worth this."""
+        from validate_content import validate_file
+        quiz = QUIZ.replace("  allowed_attempts", ("" if points is None else f"  points: {points}\n") + extra
+                            + "  allowed_attempts")
+        for i, points_possible in enumerate(worth):
+            says = "" if points_possible is None else f' points_possible="{points_possible}"'
+            quiz += f'\n:::: {{.question name="Q{i}"{says}}}\nT\n\n- [x] Ja\n- [ ] Nej\n::::\n'
+        d = _course(root, quiz=quiz, block=block, state=state)
+        return [(i.level, i.message) for i in validate_file(str(d / "tentaquiz.qmd"), str(root)).issues]
+
+    @pytest.mark.parametrize("points, worth, says", [
+        (None, (1, 2), "no points line under canvas:, so the sync gives Canvas no total for it. "
+                       "The questions add up to 3: write points: 3 there"),
+        ("", (1, 2), "write points: 3 there"),
+        (None, (None, "0.5"), "write points: 1.5 there"),
+        (None, (0, 0), "All its questions are worth 0: give them their points, write the total there"),
+        (0, (1, 2), "Canvas gets points: 0 as this exam's total, but the questions add up to 3."),
+        (40, (20, "19.5"), "Canvas gets points: 40 as this exam's total, but the questions add up to 39.5."),
+        (40, (0, 0), "but the questions add up to 0."),
+        (1234, (1234, "0.567"), "but the questions add up to 1234.567."),
+    ])
+    def test_a_total_that_is_missing_or_another_is_a_warning(self, tmp_path, points, worth, says):
+        (level, message), = self._found(tmp_path, points, *worth)
+        assert level == "WARN" and says in message and message.endswith(", then sync."), message
+
+    @pytest.mark.parametrize("points, worth", [
+        (3, (1, 2)), ("3.0", (1, 2)), (0.3, ("0.1", "0.1", "0.1")), (1234.567, (1234, "0.567")), (0, (0, 0))])
+    def test_the_same_total_is_no_problem(self, tmp_path, points, worth):
+        assert self._found(tmp_path, points, *worth) == []
+
+    @pytest.mark.parametrize("kind, state, warned", [
+        ("exam", "open", True), ("re-exam", "open", True), ("dry-run", "open", False), ("exam", "closed", False)])
+    @pytest.mark.parametrize("points", [None, 0])
+    def test_only_in_a_real_exam_that_is_not_over(self, tmp_path, points, kind, state, warned):
+        """A dry run is worth 0 on purpose, whatever its questions are worth."""
+        block = EXAM_BLOCK.replace("kind: exam", f"kind: {kind}")
+        assert bool(self._found(tmp_path, points, 1, 2, block=block, state=state)) is warned
+
+    def test_a_quiz_that_is_no_exam_is_left_alone(self, tmp_path):
+        assert self._found(tmp_path, None, 1, 2, block="# state: {state}\n") == []
+
+    def test_a_classic_quiz_gets_its_total_from_its_questions(self, tmp_path, monkeypatch):
+        monkeypatch.setitem(globals(), "QUIZ", '---\ncanvas:\n  type: quiz\n  title: "Q"\n  allowed_attempts: 1\n---\n')
+        assert self._found(tmp_path, None, 1, 2) == []
+
+    @pytest.mark.parametrize("points, worth, extra, says", [
+        (3, (1, "0,5"), "", "got '0,5'"),
+        ('"ten"', (1, 2), "", "canvas.points: expected a number"),
+        ("true", (1, 2), "", "canvas.points: expected a number"),
+        (None, (), "", "no questions"),
+        (None, (1, 2), "  hide_in_gradebook: true\n", "total 3 points"),
+    ])
+    def test_a_mistake_that_is_said_already_is_said_once(self, tmp_path, points, worth, extra, says):
+        (level, message), = self._found(tmp_path, points, *worth, extra=extra)
+        assert level == "ERROR" and says in message
+
+    def test_a_hidden_exam_needs_no_total(self, tmp_path):
+        assert self._found(tmp_path, None, 0, 0, extra="  hide_in_gradebook: true\n") == []
+
+    def test_a_quiz_in_json(self, tmp_path):
+        from validate_content import validate_file
+        d = _course(tmp_path)
+        answers = [{"answer_text": "Ja", "answer_weight": 100}, {"answer_text": "Nej", "answer_weight": 0}]
+        quiz = {"canvas": {"quiz_engine": "new", "title": "Q"}, "questions": [
+            {"question_name": "A", "question_text": "T", "answers": answers, "points_possible": 2},
+            {"question_name": "B", "question_text": "T", "answers": answers}]}
+        for points, found in ((None, ["write points: 3"]), (2, ["add up to 3"]), (3, [])):
+            if points is not None:
+                quiz["canvas"]["points"] = points
+            (d / "tentaquiz.json").write_text(json.dumps(quiz), encoding="utf-8")
+            issues = validate_file(str(d / "tentaquiz.json"), str(tmp_path)).issues
+            assert len(issues) == len(found) and all(f in i.message for f, i in zip(found, issues))
 
 
 class TestANewTitle:

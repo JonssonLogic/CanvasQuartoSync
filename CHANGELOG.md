@@ -36,6 +36,10 @@ next step as the main button.
   submitted is not deleted, since their attempts and grades would go with the quiz.
 - **Problems stand on the card,** with a link to the file to fix: what `cqs check` finds, and
   what differs in Canvas, such as a module that has lost its sequential order.
+- **The total points of a real exam are checked.** Canvas shows the `points` line in the quiz
+  file as the total, and does not add up the questions. The card and `cqs check` warn when the
+  line is missing, or when the questions add up to something else. You change the file: the sync
+  never does. A dry run is worth 0, and that 0 is not copied to a real exam made from it.
 - The access code, the control word and the quit password are under *For the exam supervisor*.
 
 In the terminal:

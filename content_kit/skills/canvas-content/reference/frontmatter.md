@@ -211,7 +211,7 @@ not the whole settings object, so the hand-made setting is not overwritten.
 |---|---|---|---|
 | `quiz_engine` | string | - | JSON files only: set to `new` to select this engine |
 | `ip_filter` | string or list | unset | Only these IPv4 addresses may take the quiz, e.g. `ip_filter: "193.10.0.1-193.10.255.255"`. Same syntax as Classic (addresses, ranges `a-b`, CIDR; string or list), sent as address ranges. Removing the key does **not** lift the filter in Canvas |
-| `points` | number | unset | Total points possible |
+| `points` | number | unset | The total in the gradebook. Canvas does not add up the questions, so write what they are worth together. See [gotchas](gotchas.md) |
 | `instructions` | string | unset | Shown before the quiz starts |
 | `shuffle_questions` | bool | `false` | Randomise question order |
 | `calculator_type` | string | `none` | `none`, `basic`, `scientific` |

@@ -306,7 +306,7 @@ class TestNextStep:
         assert d["state"] == "ready" and len(d["problems"]) == 1
 
     def test_the_missing_seb_file_is_a_step_not_a_problem(self, tmp_path, make):
-        d = make()
+        d = make(extra="  points: 1\n")
         with open(d / "tentaquiz.qmd", "a", encoding="utf-8") as f:
             f.write(QUESTION)
         import validate_content
@@ -679,6 +679,21 @@ class TestJson:
         assert any("seb:quit" in p["message"] and p["file"] == f"{SITTING}/_module.yml" for p in got["problems"])
         assert any(p["file"] == f"{SITTING}/kvitto.qmd" for p in got["problems"])
         assert got["next"] == "write"
+
+    def test_a_total_that_is_missing_is_on_the_card_with_the_quiz_file(self, tmp_path, make, monkeypatch, capsys):
+        d = make(synced=False)
+        with open(d / "tentaquiz.qmd", "a", encoding="utf-8") as f:
+            f.write(QUESTION)
+
+        def problems():
+            return _json(monkeypatch, capsys, tmp_path, "status", "--offline")["status"]["sittings"][0]["problems"]
+        problem, = problems()
+        assert (problem["level"], problem["file"]) == ("warning", f"{SITTING}/tentaquiz.qmd")
+        assert "write points: 1 there" in problem["message"]
+        quiz = (d / "tentaquiz.qmd").read_text(encoding="utf-8")
+        (d / "tentaquiz.qmd").write_text(quiz.replace("  type: new_quiz\n", "  type: new_quiz\n  points: 1\n"),
+                                         encoding="utf-8")
+        assert problems() == []
 
     def test_status_says_why_canvas_was_not_reached(self, tmp_path, make, monkeypatch, capsys):
         make()

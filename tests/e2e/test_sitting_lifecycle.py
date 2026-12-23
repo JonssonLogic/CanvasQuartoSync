@@ -180,6 +180,11 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
             "instructions": quiz.get("instructions") or "",
             "settings": quiz.get("quiz_settings") or {},
         }
+        # The exam's total: a new exam has none in its file. The teacher writes it, and syncs.
+        quiz_file = d / "tentaquiz.qmd"
+        quiz_file.write_bytes(quiz_file.read_bytes().replace(b"  type: new_quiz", b"  type: new_quiz\n  points: 1", 1))
+        _sync(root, creds, f"{SITTING}/tentaquiz.qmd")
+        state["totals"] = [q.get("points_possible") for q in (quiz, _quiz(creds, ids["tentaquiz.qmd"]))]
         panel["synced"] = _status(root)
 
         # Before cqs exam seb, open refuses: there is no file to download yet.
@@ -264,7 +269,6 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
 
         # The quiz stays sync-managed: a sync after the close finds it again. This one
         # also takes the access code away, as the user guide says to.
-        quiz_file = d / "tentaquiz.qmd"
         quiz_file.write_bytes(re.sub(rb"access_code: \S+", b'access_code: ""', quiz_file.read_bytes()))
         _sync(root, creds, f"{SITTING}/tentaquiz.qmd")
         state["resynced"] = {
@@ -479,6 +483,14 @@ class TestTheExamsPanel:
     def test_canvas_is_as_the_files_say(self, lifecycle, step):
         d = lifecycle["panel"][step]
         assert (d["canvas_problems"], d["problems"], d["changed"], d["hidden"]) == ([], [], [], []), d
+
+    def test_it_asks_for_the_total_which_canvas_gets_from_the_file(self, lifecycle):
+        """If the first total is not empty, Canvas adds up the questions itself, and
+        ``total_problem()`` need not ask for one."""
+        problem, = lifecycle["panel"]["new"]["problems"]
+        assert problem["file"] == f"{SITTING}/tentaquiz.qmd" and "write points: 1 there" in problem["message"]
+        before, after = lifecycle["totals"]
+        assert not before and after == 1, lifecycle["totals"]
 
     def test_after_closing_it_asks_for_a_sync_that_takes_the_seb_file_away(self, lifecycle):
         d = lifecycle["panel"]["closed"]
