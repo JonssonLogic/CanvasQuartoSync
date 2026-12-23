@@ -194,6 +194,12 @@ def upload_file(course, local_path, target_folder_name="course_files", content_r
 
     filename = os.path.basename(local_path)
 
+    from handlers.exam_guides import is_supervisor_guide
+    if is_supervisor_guide(local_path):
+        logger.error("    [red]Not uploaded:[/red] %s is a guide for the exam supervisor, with the "
+                     "exam's codes. Students would see it.", filename)
+        return local_path, None
+
     # Smart Upload Logic: skip if this exact content was uploaded before
     fingerprint = file_fingerprint(local_path)
     # A file rendered in the course mirror is recorded under its course path.

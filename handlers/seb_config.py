@@ -5,8 +5,10 @@ quiz and its receipt page, and nothing else. It is an unencrypted XML plist,
 which SEB for Windows reads as it is. It must hold no comments (SEB's parser
 rejects them), so everything about it is explained here instead.
 
-Only the quit password's SHA-256 hash goes into the file; the password itself
-is never stored. Students can read the file, so the password should be long.
+Only the quit password's SHA-256 hash goes into the file. Students can read it, and
+could work out a short password from the hash. All the password does is close SEB, which
+the computer's power button does too, so the one ``cqs exam new`` makes is easy to type
+rather than strong (exam_templates.quit_password).
 
 Out of reach: Canvas does not check SEB's Config Key or Browser Exam Key, so a
 student who writes a freer ``.seb`` of their own is not stopped. That is a limit

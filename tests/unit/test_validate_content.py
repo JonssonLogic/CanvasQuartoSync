@@ -242,6 +242,25 @@ class TestQuizzes:
                       ":::: {.question name=\"A\"}\nText\n\n- [ ] No\n- [ ] Also no\n::::\n")
         assert "exactly one correct answer" in _errors(validate_file(path, str(tmp_path)))
 
+    @pytest.mark.parametrize("kind", ["quiz", "new_quiz"])
+    def test_points_that_are_no_number_are_an_error(self, tmp_path, kind):
+        """The sync of the quiz stops at 0,5, so it has to be said before that."""
+        path = _write(tmp_path, "01_Q.qmd",
+                      f"---\ncanvas:\n  type: {kind}\n  title: Q\n---\n"
+                      ":::: {.question name=\"A\" points=\"0.5\"}\nText\n\n- [x] Yes\n::::\n"
+                      ":::: {.question name=\"B\" points=\"0,5\"}\nText\n\n- [x] Yes\n::::\n")
+        assert _errors(validate_file(path, str(tmp_path))) == (
+            "B: points should be a number such as 2 or 0.5, got '0,5'.")
+
+    def test_a_question_in_json_without_points_is_worth_one(self, tmp_path):
+        question = {"question_text": "T", "answers": [{"answer_text": "Yes", "answer_weight": 100}]}
+        quiz = {"canvas": {"quiz_engine": "new", "title": "Q"}, "questions": [question]}
+        path = _write(tmp_path, "01_Q.json", json.dumps(quiz))
+        assert not validate_file(path, str(tmp_path)).issues
+        quiz["canvas"]["hide_in_gradebook"] = True
+        path = _write(tmp_path, "01_Q.json", json.dumps(quiz))
+        assert "total 1 points" in _errors(validate_file(path, str(tmp_path)))
+
     def test_quiz_with_no_questions_is_an_error(self, tmp_path):
         path = _write(tmp_path, "01_Q.qmd", "---\ncanvas:\n  type: new_quiz\n  title: Q\n---\n")
         assert "no questions" in _errors(validate_file(path, str(tmp_path)))

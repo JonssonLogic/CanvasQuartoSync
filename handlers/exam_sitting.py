@@ -6,8 +6,13 @@ A sitting is one module folder whose ``_module.yml`` has an ``exam:`` block::
     exam:
       kind: exam              # exam | re-exam | dry-run
       quit_token: k7f3q9xa    # random, made by cqs exam new
+      quit_password: kolv42   # random; closes SEB in an emergency
       seb_file: GM-Tentamen-2027-01-15.seb
       also_allow: []          # more pages SEB may open, e.g. a formula sheet
+      computers: both         # own | loan | both, what the guides describe
+      credits: 4 hp           # when the exam is for a part of the course's credits
+      room: Room 12           # for the cover sheet, as all of COVER_KEYS
+      contact: Anna Berg      # for this exam, instead of the one in config.toml, as all of PEOPLE_KEYS
       state: open             # open | closed, set by cqs exam close
 
 Its items, in module order, are the start page, the quiz and the receipt page.
@@ -29,6 +34,8 @@ from dataclasses import dataclass, field
 
 import frontmatter
 
+from handlers.exam_settings import COMPUTERS, SETTINGS
+
 EXAM_KINDS = ('exam', 're-exam', 'dry-run')
 EXAM_STATES = ('open', 'closed')
 
@@ -37,10 +44,32 @@ EXAM_STATES = ('open', 'closed')
 EXAM_KEYS = {
     'kind': 'exam, re-exam or dry-run',
     'quit_token': "random letters and digits that make this sitting's quit URL",
+    'quit_password': 'closes SEB in an emergency; "" for none',
     'seb_file': 'the .seb file cqs exam seb writes into the sitting folder',
     'also_allow': 'more pages SEB may open, e.g. a formula sheet (paths from the sitting folder)',
+    'computers': 'own, loan or both: what the students write on, for the guides',
+    'credits': "this exam's credits, for the cover sheet; when empty, the course's in config.toml",
+    'room': 'where the exam is, for the cover sheet',
+    'students': 'how many students, for the cover sheet',
+    'class': "the students' class, for a cover sheet that asks for it",
+    'extended_time': 'who has extended writing time, for the cover sheet',
+    'pages': 'how many pages the exam has, for a cover sheet that asks for it',
+    'pass_points': 'the points needed to pass, for the cover sheet',
+    'grade_4': 'the points needed for grade 4, for a cover sheet that asks for them',
+    'grade_5': 'the points needed for grade 5, for a cover sheet that asks for them',
+    'examiner': "this exam's examiner; when empty, the one in config.toml",
+    'contact': 'whom the exam supervisor calls; when empty, the one in config.toml',
+    'contact_phone': "the contact person's phone number",
     'state': 'open or closed; cqs exam close sets closed',
 }
+# Written on the cover sheet as they are, and left empty when they are not known. Only the credits
+# are not a dotted line then: they are the course's (exam_credits in exam_guides.py).
+COVER_KEYS = ('credits', 'room', 'students', 'class', 'extended_time', 'pages', 'pass_points', 'grade_4', 'grade_5')
+POINT_KEYS = ('pass_points', 'grade_4', 'grade_5')
+# An exam with points to pass, but none for these, is pass or fail only.
+HIGHER_GRADES = ('grade_4', 'grade_5')
+# [exam] in config.toml has these for the whole course. An exam with its own uses those.
+PEOPLE_KEYS = ('examiner', 'contact', 'contact_phone')
 
 QUIT_LINK = 'seb:quit'
 QUIT_SLUG_PREFIX = 'seb-quit-'
@@ -50,15 +79,31 @@ _FENCED_RE = re.compile(r'```[\s\S]*?```')
 
 
 class ExamError(Exception):
-    """A user-facing problem with a sitting: say it, no traceback."""
+    """A user-facing problem with a sitting: say it, no traceback.
+
+    ``force`` is what ``--force`` would do about it, such as "to open anyway", or
+    None when it would not help. The terminal shows the option; the Exams panel
+    asks instead. ``field`` is the setting it is about, which the panel's forms point to.
+    """
+
+    def __init__(self, message, force=None, field=None):
+        super().__init__(message)
+        self.force = force
+        self.field = field
 
 
 @dataclass
 class ExamBlock:
     kind: str = 'exam'
     quit_token: str = ''
+    quit_password: str = None       # None: not chosen yet; '': none wanted
     seb_file: str = ''
     also_allow: list = field(default_factory=list)
+    computers: str = None           # None: as [exam] computers in config.toml
+    cover: dict = field(default_factory=lambda: dict.fromkeys(COVER_KEYS, ''))
+    examiner: str = ''              # '': as in config.toml, all three (course_people in exam_guides.py)
+    contact: str = ''
+    contact_phone: str = ''
     state: str = 'open'
 
     @property
@@ -79,8 +124,8 @@ def parse_exam_block(value):
         if key not in EXAM_KEYS:
             problems.append(('warning', f"exam: '{key}' is not an exam setting and is ignored."))
             continue
-        if key in ('kind', 'state'):
-            choices = EXAM_KINDS if key == 'kind' else EXAM_STATES
+        if key in ('kind', 'state', 'computers'):
+            choices = {'kind': EXAM_KINDS, 'state': EXAM_STATES, 'computers': COMPUTERS}[key]
             text = str(raw).strip().lower() if raw is not None else ''
             if text not in choices:
                 problems.append(('error', f"exam: {key}: expected {' or '.join(choices)}, got {raw!r}"))
@@ -93,6 +138,12 @@ def parse_exam_block(value):
                                           f"digits (it becomes part of a URL), got {raw!r}"))
                 continue
             block.quit_token = text
+        elif key == 'quit_password':
+            if isinstance(raw, (dict, list, bool)):
+                problems.append(('error', "exam: quit_password: expected a word such as kolv42, or "
+                                          f'"" for none, got {raw!r}'))
+                continue
+            block.quit_password = None if raw is None else str(raw).strip()
         elif key == 'seb_file':
             text = str(raw).strip() if raw is not None else ''
             if not text.lower().endswith('.seb') or '/' in text or '\\' in text:
@@ -100,6 +151,20 @@ def parse_exam_block(value):
                                           f"in the sitting folder, got {raw!r}"))
                 continue
             block.seb_file = text
+        elif key in COVER_KEYS:
+            text = '' if raw is None else str(raw).strip()
+            if isinstance(raw, (dict, list, bool)) or key in POINT_KEYS and not is_points(text):
+                expected = 'a number such as 32' if key in POINT_KEYS else 'text or a number'
+                problems.append(('error', f"exam: {key}: expected {expected}, got {raw!r}"))
+                continue
+            block.cover[key] = text
+        elif key in PEOPLE_KEYS:
+            # Only text: YAML reads a telephone number without quotes as another number.
+            if raw is not None and not isinstance(raw, str):
+                problems.append(('error', f"exam: {key}: expected {SETTINGS['exam'][key].expected}, "
+                                          f"in quotes, got {raw!r}"))
+                continue
+            setattr(block, key, (raw or '').strip())
         elif key == 'also_allow':
             if raw is None:
                 continue
@@ -114,6 +179,33 @@ def parse_exam_block(value):
                                   "link has no URL. cqs exam new writes one; any 6-40 lowercase "
                                   "letters and digits will do."))
     return block, problems
+
+
+def is_points(text):
+    """Can ``text`` be a number of points on the cover sheet? '' is: they are not decided yet."""
+    return not text or bool(re.fullmatch(r'\d+([.,]\d+)?', text))
+
+
+def total_problem(exam, meta, total):
+    """What is wrong with ``points`` in the quiz file of a real exam, or None. ``meta`` is the quiz's
+    ``canvas:`` block, and ``total`` its questions' points added up.
+
+    ``points`` is the total in Canvas, which adds nothing up itself: with ``points: 10`` and questions
+    for 6 it shows 10. The number is the teacher's, so the sync sends it as it is, and this only says
+    when it looks wrong. A dry run is worth 0 on purpose, and a closed exam is only a record.
+    """
+    if exam is None or exam.closed or exam.kind == 'dry-run':
+        return None
+    points, total = meta.get('points'), f"{total:.10g}"
+    if points is None:
+        return ("this exam has no points line under canvas:, so the sync gives Canvas no total for it. "
+                + ("All its questions are worth 0: give them their points, write the total there, then sync."
+                   if total == '0' else
+                   f"The questions add up to {total}: write points: {total} there, then sync."))
+    if isinstance(points, bool) or not isinstance(points, (int, float)) or f"{points:.10g}" == total:
+        return None                             # what is no number is an error of its own
+    return (f"Canvas gets points: {points:.10g} as this exam's total, but the questions add up to {total}. "
+            "Correct the one that is wrong, then sync.")
 
 
 def quit_url(host, course_id, token):
@@ -305,14 +397,87 @@ def read_seb(path):
     return data if isinstance(data, dict) else None
 
 
+def seb_rules(data):
+    """What a .seb's URL filter lets through, in lower case."""
+    return {str((rule or {}).get('expression', '')).lower() for rule in (data or {}).get('URLFilterRules') or []
+            if (rule or {}).get('action') == 1}
+
+
 def seb_quiz_ids(data):
     """The assignment ids a .seb's URL filter lets through."""
-    ids = set()
-    for rule in (data or {}).get('URLFilterRules') or []:
-        m = re.search(r'/assignments/(\d+)$', str((rule or {}).get('expression', '')))
-        if m and (rule or {}).get('action') == 1:
-            ids.add(m.group(1))
-    return ids
+    return {m.group(1) for m in (re.search(r'/assignments/(\d+)$', rule) for rule in seb_rules(data)) if m}
+
+
+def pages_blocked(s, sync_map, addresses):
+    """The pages students need that the sitting's .seb file would block (course-relative).
+
+    Canvas makes a page's address from its title, so a page that got a new title after the
+    file was made has another address than the file lets through. ``addresses`` is what each
+    page's address in Canvas is now, by its id as text.
+    """
+    data = read_seb(s.seb_path) if s.seb_path and os.path.isfile(s.seb_path) else None
+    if data is None:
+        return []
+    out, allowed = [], tuple(seb_rules(data))
+    for name in (s.start_page, s.receipt_page, *s.exam.also_allow):
+        if not name or file_kind(s.file(name)) != 'page':
+            continue
+        rel = course_relative(s.root, s.file(name))
+        address = addresses.get(str(mapped_id(sync_map, rel)))
+        if address and not any(rule.endswith(f"/pages/{address}".lower()) for rule in allowed):
+            out.append(rel)
+    return out
+
+
+def resend_pages_linking(content_root, file_path):
+    """A sync has given the page ``file_path`` a new address in Canvas, because its title
+    changed. The pages of its sitting that link it still have the old address, which SEB
+    blocks: the next sync sends them again."""
+    from handlers.content_utils import load_sync_map, save_sync_map
+    from handlers.module_settings import load_module_settings
+    folder = os.path.dirname(os.path.abspath(file_path))
+    if load_module_settings(folder).exam is None:
+        return
+    sync_map, changed = load_sync_map(content_root), False
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
+        entry = sync_map.get(course_relative(content_root, path))
+        if isinstance(entry, dict) and file_kind(path) == 'page' and same_path(file_path) in dict(linked_files(path)):
+            entry['source_hash'] = 'links a page with a new address'        # matches no file
+            changed = True
+    if changed:
+        save_sync_map(content_root, sync_map)
+
+
+def seb_missing_message(s):
+    return (f"{s.exam.seb_file} does not exist yet. The quiz is synced, so it can be made: "
+            f"cqs exam seb \"{s.dir}\"")
+
+
+def seb_uploaded(s, sync_map):
+    """Has the sync uploaded the sitting's .seb file as it is now?"""
+    from handlers.fingerprint import file_fingerprint
+    entry = (sync_map or {}).get(s.rel(s.exam.seb_file))
+    return (isinstance(entry, dict) and bool(entry.get('id'))
+            and entry.get('source_hash') == file_fingerprint(s.seb_path))
+
+
+def quiz_time(s, key):
+    """The quiz's ``unlock_at`` or ``lock_at`` as an aware datetime, or None if it has
+    none. Raises DateError for a time that cannot be used."""
+    from handlers.dates import parse_canvas_utc, resolve_timezone, to_canvas_iso
+    value = canvas_meta(s.file(s.quiz)).get(key) if s.quiz else None
+    if not value:
+        return None
+    return parse_canvas_utc(to_canvas_iso(value, resolve_timezone(content_root=s.root), field=key))
+
+
+def quiz_hours(s):
+    """When the quiz opens and closes, on the course's clock: ``[start, end]``, None for one it
+    does not have. Raises DateError as ``quiz_time`` does."""
+    from handlers.dates import resolve_timezone
+    zone = resolve_timezone(content_root=s.root)
+    return [t and t.astimezone(zone) for t in (quiz_time(s, 'unlock_at'), quiz_time(s, 'lock_at'))]
 
 
 def sitting_problems(s, sync_map=None):
@@ -395,8 +560,7 @@ def sitting_problems(s, sync_map=None):
             p.append(('warning', "exam: seb_file is not set, so cqs exam seb has nowhere to write "
                                  "the .seb file."))
         elif not os.path.isfile(s.seb_path):
-            p.append(('warning', f"{s.exam.seb_file} does not exist yet. The quiz is synced, so "
-                                 f"it can be made: cqs exam seb \"{s.dir}\""))
+            p.append(('warning', seb_missing_message(s)))
         else:
             data = read_seb(s.seb_path)
             if data is None:
@@ -406,11 +570,38 @@ def sitting_problems(s, sync_map=None):
                     p.append(('error', f"{s.exam.seb_file} has another quit URL than this sitting's "
                                        f"seb:quit, so the receipt page cannot close SEB. Make it "
                                        f"again: cqs exam seb \"{s.dir}\""))
-                if str(quiz_id) not in seb_quiz_ids(data):
+                if not _same_password(data, s.exam.quit_password):
+                    p.append(('error', f"{s.exam.seb_file} has another quit password than quit_password "
+                                       f"in {MODULE_SETTINGS_FILE}, which is the one in the exam "
+                                       f"supervisor's guide. Make the file again: cqs exam seb \"{s.dir}\""))
+                elif s.exam.quit_password is None and data.get('hashedQuitPassword'):
+                    p.append(('warning', f"the quit password in {s.exam.seb_file} is not known here, so the "
+                                         "exam supervisor's guide has a blank line for it. If you know it, write "
+                                         f"it as quit_password under exam: in {MODULE_SETTINGS_FILE}. If not, "
+                                         f"make the file again: cqs exam seb \"{s.dir}\" --force"))
+                ids = seb_quiz_ids(data)
+                if str(quiz_id) not in ids:
                     p.append(('error', f"{s.exam.seb_file} lets another quiz through, not this "
                                        f"sitting's (assignment {quiz_id}): the quiz was made again "
                                        f"since. Make the file again: cqs exam seb \"{s.dir}\""))
+                added = [f"{extra}, which also_allow names" for extra in s.exam.also_allow
+                         if file_kind(s.file(extra)) in ('new_quiz', 'assignment')
+                         and str(mapped_id(sync_map, course_relative(s.root, s.file(extra)))) not in ids | {'None'}]
+                rules = seb_rules(data)
+                added += [f"{host}, which is in [seb] login_hosts in config.toml"
+                          for host in load_exam_settings(s.root).hosts if host.lower() not in rules]
+                p += [('error', f"{s.exam.seb_file} does not let through {what}. Make the file again: "
+                                f"cqs exam seb \"{s.dir}\"") for what in added]
     return p
+
+
+def _same_password(data, password):
+    """Does the .seb quit on ``password``? True as well when it is not known (None)."""
+    from handlers.seb_config import hash_password
+    if password is None:
+        return True
+    has = str(data.get('hashedQuitPassword') or '').lower()
+    return has == (hash_password(password) if password else '')
 
 
 def mapped_id(sync_map, rel):
@@ -423,49 +614,85 @@ def mapped_id(sync_map, rel):
 _LINK_RE = re.compile(r'(?<!\!)\[(?:.*?)\]\((.*?)\)')
 
 
+def same_path(path):
+    """``path`` in the form in which two ways to write the same path are equal."""
+    return os.path.normcase(os.path.normpath(path))
+
+
+def linked_files(path):
+    """The local files the page at ``path`` links, outside code blocks:
+    ``[(path as same_path gives it, the link as written)]``."""
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            text = _FENCED_RE.sub('', f.read())
+    except (OSError, UnicodeDecodeError):
+        return []
+    links = (link.partition('#')[0].strip() for link in _LINK_RE.findall(text))
+    return [(same_path(os.path.join(os.path.dirname(path), link)), link) for link in links
+            if link and not re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*:', link)]
+
+
 def course_sitting_problems(root, layout, sync_map=None):
-    """``{course-relative path: [(level, message)]}`` for every sitting, and for
-    files elsewhere that link seb:quit or a closed sitting's .seb."""
+    """``{course-relative path: [(level, message)]}`` for every sitting, and for files
+    elsewhere that link seb:quit or a closed sitting's .seb, or that would give students
+    the exam supervisor's guide."""
+    from handlers.exam_guides import guide_problems, is_supervisor_guide, read_course
     from handlers.module_settings import MODULE_SETTINGS_FILE
     out = {}
     sittings = find_sittings(root, layout)
     receipts = set()
+    course = read_course(root) if any(not s.exam.closed for s in sittings) else None
     for s in sittings:
         problems = sitting_problems(s, sync_map)
         if problems:
             out.setdefault(s.rel(MODULE_SETTINGS_FILE), []).extend(problems)
         if s.is_module and not s.exam.closed:
             receipts.update(s.rel(r).lower() for r in s.receipt_pages)
+            for path, message in guide_problems(course, s):
+                # A template is in many sittings' way, but it is one thing to correct.
+                seen = out.setdefault(course_relative(root, path), [])
+                if ('error', message) not in seen:
+                    seen.append(('error', message))
 
     included = [p for m in layout.modules for p in m.item_paths()] + list(layout.root_items)
-    closed_seb = {os.path.normcase(os.path.normpath(s.seb_path)): s
-                  for s in sittings if s.exam.closed and s.seb_path}
+    # Only the PDFs in the sitting folders are read here; the sync looks at every file it uploads.
+    folders = tuple(same_path(s.path) + os.sep for s in sittings)
+
+    def for_supervisor(path):
+        return path.startswith(folders) and is_supervisor_guide(path)
+
+    closed_seb = {same_path(s.seb_path): s for s in sittings if s.exam.closed and s.seb_path}
     for rel in included:
         path = os.path.join(root, rel)
+        if for_supervisor(same_path(path)):
+            out.setdefault(rel, []).append(
+                ('error', "is the exam supervisor's guide, with the exam's codes, and is listed as "
+                          "course content. Take it out of the order file. The sync refuses to upload it."))
         if os.path.splitext(rel)[1].lower() not in ('.qmd', '.md'):
             continue
         if rel.lower() not in receipts and links_quit(path):
             out.setdefault(rel, []).append(
                 ('error', "links seb:quit, which belongs only on the receipt page of an open exam "
                           "sitting. Anywhere else it is a way out of SEB."))
-        if not closed_seb:
-            continue
-        try:
-            with open(path, 'r', encoding='utf-8') as f:
-                text = _FENCED_RE.sub('', f.read())
-        except (OSError, UnicodeDecodeError):
-            continue
-        for target in _LINK_RE.findall(text):
-            target = target.partition('#')[0].strip()
-            if not target or re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*:', target):
-                continue
-            abs_t = os.path.normcase(os.path.normpath(os.path.join(os.path.dirname(path), target)))
+        for abs_t, target in linked_files(path) if folders else ():
+            if for_supervisor(abs_t):
+                out.setdefault(rel, []).append(
+                    ('error', f"links {target}, the exam supervisor's guide with the exam's codes. Remove "
+                              "the link. The sync refuses to upload the file."))
             if abs_t in closed_seb:
                 s = closed_seb[abs_t]
                 out.setdefault(rel, []).append(
                     ('warning', f"links {target}, the .seb file of the closed sitting \"{s.dir}\". "
                                 "Remove the link, so no student starts SEB with the wrong file."))
     return out
+
+
+def course_relative(root, path):
+    """``path`` from the course folder, or as it is when it is on another drive."""
+    try:
+        return os.path.relpath(path, root).replace('\\', '/')
+    except ValueError:
+        return path
 
 
 def sitting_quit_url(course, base_path):

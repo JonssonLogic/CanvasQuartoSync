@@ -1,4 +1,4 @@
-"""End-to-end: an exam sitting from cqs exam new to cqs exam close (#66, #68, #80).
+"""End-to-end: an exam sitting from cqs exam new to cqs exam close and delete (#66, #68, #80, #69).
 
 Sittings need order files, and the E2E fixture uses NN_ prefixes, so the test
 builds its own small course folder and syncs it into the test course one file
@@ -9,17 +9,22 @@ the course is left as the other tests expect.
 The lifecycle runs once; each test checks one moment of it.
 """
 
+import json
 import os
 import plistlib
 import re
+import shutil
 import sys
+from types import SimpleNamespace
 
 import pytest
 
 from handlers.content_utils import load_sync_map
 from handlers.course_layout import load_layout
 from handlers.exam_sitting import canvas_meta, course_sitting_problems, find_sittings
+from handlers.exam_guides import pdf_path, read_course
 from handlers.exam_templates import read_control_word
+from handlers.module_structure import content_object, root_kind
 from handlers.new_quiz_api import NewQuizAPIClient
 from tests.e2e.canvas_helpers import run_sync
 
@@ -28,6 +33,7 @@ pytestmark = pytest.mark.canvas
 NAME = "E2E Tentamen"
 DATE = "2026-01-15"                  # in the past: the quiz is over, so close needs no --force
 SITTING = f"{NAME} {DATE}"
+DRY_RUN = f"E2E Provkörning {DATE}"  # a second one, to delete
 QUESTION = (':::: {.question name="Addition" points_possible="1"}\n\nWhat is 1 + 1?\n\n'
             '- [x] 2\n- [ ] 3\n\n::::\n')
 SEB_FILE = "MECH201-E2E-Tentamen-2026-01-15.seb"
@@ -49,8 +55,36 @@ def _exam(root, *argv):
     return rc, out.getvalue()
 
 
-def _module(course):
-    return next((m for m in course.get_modules() if m.name == SITTING), None)
+def _status(root):
+    """The sitting as the Exams panel gets it, with what Canvas says now."""
+    _, out = _exam(root, "status", "--json")
+    line, = [x for x in out.splitlines() if x.startswith("EXAM_RESULT_JSON:")]
+    result = json.loads(line.partition(":")[2])
+    assert result["success"] and result["status"]["connected"], out
+    return result["status"]["sittings"][0]
+
+
+def _module(course, name=SITTING):
+    return next((m for m in course.get_modules() if m.name == name), None)
+
+
+def _made(root, folder):
+    """``{path: (kind, id)}`` of what the sync has made in Canvas from the files in a folder."""
+    return {rel: (root_kind(os.path.join(root, rel), entry), entry["id"])
+            for rel, entry in load_sync_map(str(root)).items() if rel.startswith(folder + "/")}
+
+
+def _still_there(course, made):
+    """Which of these files' pages, quizzes and files Canvas still has."""
+    from canvasapi.exceptions import ResourceDoesNotExist
+    out = []
+    for rel, (kind, canvas_id) in made.items():
+        try:
+            content_object(course, kind, canvas_id)
+            out.append(rel)
+        except ResourceDoesNotExist:
+            pass
+    return out
 
 
 def _sync(root, creds, rel):
@@ -59,9 +93,10 @@ def _sync(root, creds, rel):
 
 
 def _cleanup(course, page_ids, file_ids=()):
-    module = _module(course)
-    if module:
-        module.delete()
+    for name in (SITTING, DRY_RUN):
+        module = _module(course, name)
+        if module:
+            module.delete()
     for pid in page_ids:
         try:
             course.get_page(pid).delete()
@@ -72,9 +107,10 @@ def _cleanup(course, page_ids, file_ids=()):
             course.get_file(fid).delete()
         except Exception:
             pass
-    for a in course.get_assignments(search_term=SITTING):
-        if a.name == SITTING:
-            a.delete()
+    for name in (SITTING, DRY_RUN):
+        for a in course.get_assignments(search_term=name):
+            if a.name == name:
+                a.delete()
 
 
 def _quiz(creds, assignment_id):
@@ -118,9 +154,11 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
         with open(d / "tentaquiz.qmd", "a", encoding="utf-8") as f:
             f.write("\n" + QUESTION)
         state["token"] = find_sittings(str(root))[0].exam.quit_token
+        state["password"] = find_sittings(str(root))[0].exam.quit_password
         state["code"] = canvas_meta(str(d / "tentaquiz.qmd"))["access_code"]
         state["word"] = read_control_word((d / "kvitto.qmd").read_text(encoding="utf-8"))
         state["check_before"] = course_sitting_problems(str(root), load_layout(str(root)))
+        panel = state["panel"] = {"new": _status(root)}
 
         # The quiz first, so the start page's links to it and the receipt resolve.
         for name in ("tentaquiz.qmd", "kvitto.qmd", "seb_start.qmd"):
@@ -142,20 +180,60 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
             "instructions": quiz.get("instructions") or "",
             "settings": quiz.get("quiz_settings") or {},
         }
+        # The exam's total: a new exam has none in its file. The teacher writes it, and syncs.
+        quiz_file = d / "tentaquiz.qmd"
+        quiz_file.write_bytes(quiz_file.read_bytes().replace(b"  type: new_quiz", b"  type: new_quiz\n  points: 1", 1))
+        _sync(root, creds, f"{SITTING}/tentaquiz.qmd")
+        state["totals"] = [q.get("points_possible") for q in (quiz, _quiz(creds, ids["tentaquiz.qmd"]))]
+        panel["synced"] = _status(root)
 
         # Before cqs exam seb, open refuses: there is no file to download yet.
         state["open_too_early_rc"], state["open_too_early_out"] = _exam(root, "open")
 
-        state["seb_rc"], state["seb_out"] = _exam(root, "seb", "--no-password")
+        # Info.qmd before the link is on it, and after each command. The Exams panel makes the
+        # file with --no-link.
+        info = root / "Info.qmd"
+        texts = state["info_texts"] = {"before": info.read_text(encoding="utf-8")}
+        state["seb_rc"], state["seb_out"] = _exam(root, "seb", "--no-link")
+        texts["seb --no-link"] = info.read_text(encoding="utf-8")
         seb_path = d / SEB_FILE
         state["seb"] = plistlib.loads(seb_path.read_bytes()) if seb_path.exists() else None
-        state["info_after_seb"] = (root / "Info.qmd").read_text(encoding="utf-8")
+
+        # The receipt page gets a new title, and with it a new address in Canvas.
+        receipt = d / "kvitto.qmd"
+        receipt.write_bytes(receipt.read_bytes().replace("Inlämnad: ".encode(), "Klar: ".encode(), 1))
+        _sync(root, creds, f"{SITTING}/kvitto.qmd")
+        renamed = state["renamed"] = {"receipt": canvas_course.get_page(ids["kvitto.qmd"])}
+        renamed["status"] = _status(root)
+        renamed["open_rc"], renamed["open_out"] = _exam(root, "open")
+        _sync(root, creds, f"{SITTING}/seb_start.qmd")
+        renamed["start"] = canvas_course.get_page(ids["seb_start.qmd"])
+        renamed["seb_rc"], renamed["seb_out"] = _exam(root, "seb")
+        texts["seb, refused"] = info.read_text(encoding="utf-8")
+        for command in ("seb --force", "link --remove", "link"):
+            rc, out = _exam(root, *command.split())
+            assert rc == 0, out
+            texts[command] = linked = info.read_text(encoding="utf-8")
+        renamed["seb"] = plistlib.loads(seb_path.read_bytes())
+
         state["check_after_seb"] = course_sitting_problems(
             str(root), load_layout(str(root)), load_sync_map(str(root)))
 
-        # The sync uploads the .seb with the page that links it.
+        # The sync uploads the .seb with the page that links it. Here the page links both
+        # guides too, and the exam supervisor's, which holds the codes, must stay out.
+        sitting = find_sittings(str(root))[0]
+        guides = [f"{SITTING}/{os.path.basename(pdf_path(read_course(str(root)), sitting, which))}"
+                  for which in ("student", "supervisor")]
+        info.write_text(linked + "".join(f"\n[En guide]({g})\n" for g in guides), encoding="utf-8")
         _sync(root, creds, "Info.qmd")
+        panel["ready"] = _status(root)
+        info.write_text(linked, encoding="utf-8")
         sync_map = load_sync_map(str(root))
+        guide_ids = [(sync_map.get(g) or {}).get("id") for g in guides]
+        file_ids += [i for i in guide_ids if i]
+        state["guide_ids"] = guide_ids
+        state["supervisor_guides_in_canvas"] = [
+            f.display_name for f in canvas_course.get_files(search_term="Tentavaktsguide")]
         page_ids.append(sync_map["Info.qmd"]["id"])
         seb_entry = sync_map.get(f"{SITTING}/{SEB_FILE}") or {}
         if seb_entry.get("id"):
@@ -166,6 +244,7 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
         state["open_rc"], state["open_out"] = _exam(root, "open")
         module = _module(canvas_course)
         state["opened"] = {"module": module, "items": list(module.get_module_items()) if module else []}
+        panel["open"] = _status(root)
 
         state["close_rc"], state["close_out"] = _exam(root, "close", "--yes")
         gone = {}
@@ -183,13 +262,13 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
             "sitting": find_sittings(str(root))[0],
             "info": (root / "Info.qmd").read_text(encoding="utf-8"),
         }
+        panel["closed"] = _status(root)
         # The page without the box, synced: Canvas no longer links the file.
         _sync(root, creds, "Info.qmd")
         state["info_page_after_close"] = canvas_course.get_page(page_ids[-1])
 
         # The quiz stays sync-managed: a sync after the close finds it again. This one
         # also takes the access code away, as the user guide says to.
-        quiz_file = d / "tentaquiz.qmd"
         quiz_file.write_bytes(re.sub(rb"access_code: \S+", b'access_code: ""', quiz_file.read_bytes()))
         _sync(root, creds, f"{SITTING}/tentaquiz.qmd")
         state["resynced"] = {
@@ -199,7 +278,46 @@ def lifecycle(canvas_course, e2e_credentials, tmp_path_factory):
                            if getattr(i, "content_id", None) == ids["tentaquiz.qmd"]],
             "id": load_sync_map(str(root))[f"{SITTING}/tentaquiz.qmd"]["id"],
         }
-        state["root"] = root
+        from validate_content import validate_path
+        state["errors_when_closed"] = [(r.path, i.message) for r in validate_path(str(root)) for i in r.issues
+                                       if i.level == "ERROR"]
+
+        # A dry run that is only synced, with its .seb file on the page. Delete it, and then the
+        # closed exam. The folders go as they do in the Exams panel, which moves them.
+        rc, out = _exam(root, "new", "E2E Provkörning", "--date", DATE, "--start", "08:00", "--end", "12:00",
+                        "--kind", "dry-run")
+        assert rc == 0, out
+        for name in ("tentaquiz.qmd", "kvitto.qmd", "seb_start.qmd"):
+            _sync(root, creds, f"{DRY_RUN}/{name}")
+        rc, out = _exam(root, "seb", DRY_RUN)
+        assert rc == 0, out
+        _sync(root, creds, "Info.qmd")
+        made = {folder: _made(root, folder) for folder in (DRY_RUN, SITTING)}
+        for kind, canvas_id in made[DRY_RUN].values():
+            {"page": page_ids, "file": file_ids}.get(kind, []).append(canvas_id)
+        deleted = state["deleted"] = {
+            "made": made, "before": [rel for files in made.values() for rel in _still_there(canvas_course, files)]}
+        for folder in (DRY_RUN, SITTING):
+            rc, out = _exam(root, "delete", folder, "--yes", "--json")
+            answer = json.loads(out.partition("EXAM_RESULT_JSON:")[2])
+            deleted[folder] = {
+                "answer": answer, "module": _module(canvas_course, folder), "known": _made(root, folder),
+                "there": [rel for files in made.values() for rel in _still_there(canvas_course, files)],
+                "pictures": [f.id for f in canvas_course.get_files(search_term="seb_home_button")],
+                "modules_yml": (root / "_modules.yml").read_text(encoding="utf-8")}
+            if answer["success"]:
+                shutil.rmtree(root / folder)
+            for page in answer.get("pages") or []:
+                _sync(root, creds, page)
+        deleted["info_page"] = canvas_course.get_page(load_sync_map(str(root))["Info.qmd"]["id"])
+        deleted["sittings"] = find_sittings(str(root))
+        # Canvas's list of submissions has the test student too. This is one attempt by each of
+        # them, if the course has any, and one by somebody else.
+        from handlers.exam_delete import _whose_work
+        testers = [u.id for u in canvas_course.get_users(enrollment_type=["student_view"])]
+        deleted["whose"] = _whose_work(canvas_course, SimpleNamespace(
+            has_submitted_submissions=True, get_submissions=lambda **options: [
+                SimpleNamespace(user_id=user, workflow_state="submitted") for user in [*testers, -1]]))
         yield state
     finally:
         _cleanup(canvas_course, page_ids, file_ids)
@@ -301,15 +419,82 @@ class TestSebFile:
         exprs = [r["expression"] for r in lifecycle["seb"]["URLFilterRules"]]
         assert any(e.endswith("/SAML2/*") for e in exprs)
 
-    def test_the_download_box_is_on_the_link_page(self, lifecycle):
+    def test_it_quits_on_the_password_in_the_supervisors_guide(self, lifecycle):
+        from handlers.seb_config import hash_password
+        assert lifecycle["seb"]["hashedQuitPassword"] == hash_password(lifecycle["password"])
+
+    def test_the_download_box_comes_with_the_file_or_as_a_step_of_its_own(self, lifecycle):
+        """cqs exam seb puts it on the page when it has made the file, and cqs exam link
+        afterwards. With --no-link the page is left alone."""
         from handlers.seb_link import begin_line
-        text = lifecycle["info_after_seb"]
-        assert begin_line(SITTING) in text and f"]({SITTING}/{SEB_FILE})" in text
+        texts = lifecycle["info_texts"]
+        boxed = texts["seb --force"]
+        assert begin_line(SITTING) in boxed and f"]({SITTING}/{SEB_FILE})" in boxed
+        assert {step: text == boxed for step, text in texts.items()} == {
+            "before": False, "seb --no-link": False, "seb, refused": False,
+            "seb --force": True, "link --remove": False, "link": True}
+        assert len(set(texts.values())) == 2, texts
 
     def test_the_sync_uploads_the_file_with_the_page(self, lifecycle):
         fid = lifecycle["seb_file_id"]
         assert fid, "the sync map has no Canvas file for the .seb"
         assert f"/files/{fid}" in lifecycle["info_page"].body
+
+    def test_the_supervisors_guide_is_never_uploaded(self, lifecycle):
+        """Even when a page links it. The student guide on the same page is."""
+        student, supervisor = lifecycle["guide_ids"]
+        assert student and f"/files/{student}" in lifecycle["info_page"].body
+        assert supervisor is None and lifecycle["supervisor_guides_in_canvas"] == []
+
+
+class TestANewTitle:
+    """Canvas makes a page's address from its title. The .seb file lets through the address
+    the page had when it was made, and the start page links it."""
+
+    def test_canvas_gives_the_page_a_new_address(self, lifecycle):
+        assert lifecycle["renamed"]["receipt"].url != lifecycle["synced"]["receipt"].url
+
+    def test_status_and_open_say_that_seb_would_block_it(self, lifecycle):
+        """The start page counts as changed too: it still links the old address."""
+        r = lifecycle["renamed"]
+        assert r["status"]["changed"] == ["seb_start.qmd"], r["status"]
+        assert any("SEB would block this page" in p["message"] for p in r["status"]["problems"]), r["status"]
+        assert r["open_rc"] == 2 and "SEB would block" in r["open_out"], r["open_out"]
+
+    def test_a_sync_gives_the_start_page_the_new_link(self, lifecycle):
+        r = lifecycle["renamed"]
+        assert f"/pages/{r['receipt'].url}\"" in r["start"].body, r["start"].body
+
+    def test_a_new_file_lets_it_through(self, lifecycle):
+        r = lifecycle["renamed"]
+        assert r["seb_rc"] == 2 and "would change" in r["seb_out"], r["seb_out"]
+        exprs = [rule["expression"] for rule in r["seb"]["URLFilterRules"]]
+        assert any(e.endswith(f"/pages/{r['receipt'].url}") for e in exprs), exprs
+
+
+class TestTheExamsPanel:
+    """What the panel shows comes from the files and from Canvas (#69)."""
+
+    def test_the_state_follows_the_sitting(self, lifecycle):
+        assert {step: d["state"] for step, d in lifecycle["panel"].items()} == {
+            "new": "draft", "synced": "synced", "ready": "ready", "open": "open", "closed": "closed"}
+
+    @pytest.mark.parametrize("step", ["synced", "ready", "open"])
+    def test_canvas_is_as_the_files_say(self, lifecycle, step):
+        d = lifecycle["panel"][step]
+        assert (d["canvas_problems"], d["problems"], d["changed"], d["hidden"]) == ([], [], [], []), d
+
+    def test_it_asks_for_the_total_which_canvas_gets_from_the_file(self, lifecycle):
+        """If the first total is not empty, Canvas adds up the questions itself, and
+        ``total_problem()`` need not ask for one."""
+        problem, = lifecycle["panel"]["new"]["problems"]
+        assert problem["file"] == f"{SITTING}/tentaquiz.qmd" and "write points: 1 there" in problem["message"]
+        before, after = lifecycle["totals"]
+        assert not before and after == 1, lifecycle["totals"]
+
+    def test_after_closing_it_asks_for_a_sync_that_takes_the_seb_file_away(self, lifecycle):
+        d = lifecycle["panel"]["closed"]
+        assert (d["seb"]["in_canvas"], d["next"]) == (True, "sync_course"), d
 
 
 class TestOpen:
@@ -326,8 +511,8 @@ class TestOpen:
 
     def test_ends_with_the_codes_for_the_supervisor(self, lifecycle):
         out = lifecycle["open_out"]
-        end = out.partition("For the exam supervisor:")[2]
-        assert lifecycle["code"] in end and lifecycle["word"] in end, out
+        end = out.partition("For the exam supervisor, and in their guide:")[2]
+        assert all(lifecycle[k] in end for k in ("code", "word", "password")), out
         assert "changed since the last sync" not in out
 
 
@@ -369,7 +554,37 @@ class TestClose:
         assert not settings.get("student_access_code"), settings
 
     def test_cqs_check_has_no_errors(self, lifecycle):
-        from validate_content import validate_path
-        reports = validate_path(str(lifecycle["root"]))
-        errors = [(r.path, i.message) for r in reports for i in r.issues if i.level == "ERROR"]
-        assert errors == []
+        assert lifecycle["errors_when_closed"] == []
+
+
+class TestDelete:
+    """An exam that is not to be kept: a dry run that was only synced, then the closed exam."""
+
+    def test_there_was_something_to_delete(self, lifecycle):
+        d = lifecycle["deleted"]
+        assert sorted(kind for kind, _ in d["made"][DRY_RUN].values()) == ["file", "file", "new_quiz", "page", "page"]
+        assert set(d["made"][DRY_RUN]) <= set(d["before"]) and f"{SITTING}/tentaquiz.qmd" in d["before"]
+
+    def test_the_dry_run_is_gone_but_not_the_picture_both_show(self, lifecycle):
+        d = lifecycle["deleted"][DRY_RUN]
+        assert d["answer"]["success"], d["answer"]
+        assert (d["module"], d["known"], len(d["pictures"])) == (None, {}, 1)
+        assert d["there"] == [rel for rel in lifecycle["deleted"]["before"]
+                              if rel.startswith(SITTING) or rel.endswith("/seb_home_button.png")]
+        assert DRY_RUN not in d["modules_yml"] and f"- {SITTING}/tentaquiz.qmd" in d["modules_yml"]
+
+    def test_its_download_link_is_gone(self, lifecycle):
+        d = lifecycle["deleted"]
+        assert d[DRY_RUN]["answer"]["pages"] == ["Info.qmd"]
+        seb, = [i for rel, (_, i) in d["made"][DRY_RUN].items() if rel.endswith(".seb")]
+        assert f"/files/{seb}" not in d["info_page"].body and ".seb" not in d["info_page"].body
+
+    def test_then_the_closed_exam_with_its_quiz_and_the_picture(self, lifecycle):
+        d = lifecycle["deleted"][SITTING]
+        assert d["answer"]["success"], d["answer"]
+        assert (d["there"], d["known"], d["pictures"]) == ([], {}, [])
+        assert d["modules_yml"] == "# The E2E sitting course\n- Info.qmd\n"
+        assert lifecycle["deleted"]["sittings"] == []
+
+    def test_the_test_student_is_not_one_of_the_students(self, lifecycle):
+        assert lifecycle["deleted"]["whose"] == "1 student"

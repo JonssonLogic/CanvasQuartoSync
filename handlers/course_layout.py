@@ -47,8 +47,8 @@ ORDER_FILE = '_order.yml'
 ORDER_FILES = 'order-files'
 NN_PREFIX = 'nn-prefix'
 
-# Written next to the file being rendered and deleted afterwards; never content.
-_TRANSIENT = ('_temp_', 'tmp-')
+# Next to a file while it is rendered, or open in Word (~$), and deleted afterwards; never content.
+_TRANSIENT = ('_temp_', 'tmp-', '~$')
 
 _MODULES_HEADER = (
     "# Modules in Canvas order, top to bottom. One folder per line.\n"
@@ -639,6 +639,16 @@ def append_modules_line(root, entry):
     return True
 
 
+def _entry_on(line):
+    """The name that one line of ``_modules.yml`` lists, as _clean_entry gives it, or ''."""
+    try:
+        parsed = yaml.safe_load(line.strip())
+    except yaml.YAMLError:
+        return ''
+    name = _parse_entry(parsed[0])[0] if isinstance(parsed, list) and parsed else None
+    return _clean_entry(name or '')
+
+
 def replace_modules_line(root, old_entry, new_entry):
     """Change the line of ``_modules.yml`` that lists ``old_entry`` to ``new_entry``.
 
@@ -651,20 +661,34 @@ def replace_modules_line(root, old_entry, new_entry):
     lines, nl = read_lines(path)
     for i, line in enumerate(lines):
         m = re.match(r'^(\s*-\s+)(.*)$', line)
-        if not m:
-            continue
-        try:
-            parsed = yaml.safe_load(line.strip())
-        except yaml.YAMLError:
-            parsed = None
-        name, _ = _parse_entry(parsed[0]) if isinstance(parsed, list) and parsed else (None, None)
-        if name is None or _clean_entry(name).lower() != old_entry.lower():
+        if not m or _entry_on(line).lower() != old_entry.lower():
             continue
         comment = re.search(r'\s+#.*$', m.group(2))
         lines[i] = m.group(1) + _quote(new_entry) + (comment.group(0) if comment else '')
         write_lines(path, lines, nl)
         return True
     return False
+
+
+def unlist_folder(root, dir_name):
+    """Take a folder out of ``_modules.yml``: the line that lists it, and those that list files in it.
+
+    Every other line, comments included, stays as written. Returns True if there was one.
+    """
+    path, folder = os.path.join(root, MODULES_FILE), dir_name.lower()
+
+    def of_folder(name):
+        return (_clean_entry(name).lower() + '/').startswith(folder + '/')
+
+    entries = read_list(path)
+    keep = [e for e in entries if not of_folder(e[0])]
+    if len(keep) == len(entries):
+        return False
+    lines, nl = read_lines(path)
+    write_lines(path, [line for line in lines if not of_folder(_entry_on(line))], nl)
+    if read_list(path) != keep:             # an entry that goes on over several lines
+        write_modules(root, keep)
+    return True
 
 
 def free_name(directory, filename):

@@ -5,6 +5,102 @@ on the [GitHub releases page](https://github.com/JonssonLogic/CanvasQuartoSync/r
 
 ## Unreleased
 
+### The Exams panel in VS Code (#69)
+
+**Exams** in the sidebar, next to Course Board, takes an exam sitting from draft to closed
+without the terminal. The panel lists every sitting of the course, closed ones too, each
+with its date and time, how far it has come (Draft, Synced, Ready, Open, Closed), and the
+next step as the main button.
+
+- **Point at a state to see what it takes to get there.** Under *Ready*, for example: the
+  questions, no errors, a sync and the SEB file, with a check mark on what is done.
+- **New exam** is a form: kind, name, date, times, writing time, what the students write on,
+  and which sitting to copy. Times are 24-hour, whatever language VS Code has.
+- **Edit settings** on an exam's card is a form for what you decide about it: the hours, the
+  writing time, what the students write on, the credits, the room, the number of students,
+  extended writing time, the points to pass, the examiner and whom the supervisor calls. The
+  papers to hand out (below) are made again when you save.
+- **Defaults for new exams** is a form for what the course has for all its exams, such as the
+  hours, the exam room's networks and the examiner: `[exam]` in `config.toml`. What you save
+  there does not make the next sync send the course again, which an edit by hand can do.
+- **Sync sitting** syncs that sitting's files and nothing else in the course.
+- **The SEB file is made for you** after the first sync, also before the questions are
+  written. The card shows what SEB lets through and how the self-test of the filter went.
+- **To hand out** has the SEB file, two guides and a cover sheet (below), and opens their
+  folder. A download link in Canvas is a choice.
+- **Open**, **Re-lock** and **Close**. Closing shows everything it will delete and keep
+  before it asks. Where `cqs exam` would need `--force`, the panel says why and asks.
+- **Delete exam** takes away an exam that is not to be kept, such as a dry run: the module, its
+  pages and its quiz in Canvas, the line in `_modules.yml`, the download link, and the folder,
+  which goes to the Recycle Bin. It shows everything before it asks. An exam that students have
+  submitted is not deleted, since their attempts and grades would go with the quiz.
+- **Problems stand on the card,** with a link to the file to fix: what `cqs check` finds, and
+  what differs in Canvas, such as a module that has lost its sequential order.
+- **The total points of a real exam are checked.** Canvas shows the `points` line in the quiz
+  file as the total, and does not add up the questions. The card and `cqs check` warn when the
+  line is missing, or when the questions add up to something else. You change the file: the sync
+  never does. A dry run is worth 0, and that 0 is not copied to a real exam made from it.
+- The access code, the control word and the quit password are under *For the exam supervisor*.
+
+In the terminal:
+
+- **`cqs exam status`** prints the same: where each sitting is, and what to do next. It only
+  reads, and `--offline` looks at the files alone.
+- **`cqs exam new --time-limit 240`** sets a writing time shorter than the time the quiz is
+  open.
+- **`cqs exam settings`** and **`cqs exam defaults`** show what is in the two forms, and change
+  it: `cqs exam settings --room "E2 401"`. Comments in the files stay as they are.
+- **`cqs exam delete "Dry run 2027-01-08"`** deletes an exam in the same way, except that the
+  folder is left for you to delete.
+
+### Exams: papers for the students and the exam supervisor (#69)
+
+- **Every sitting folder gets three PDFs, to send or print,** in Swedish or English, as the
+  course. The Exams panel makes them; in a terminal, `cqs exam guides` does.
+  - The students' guide goes step by step, from installing SEB to leaving the room.
+  - The supervisor's guide has the codes, what to do before, during and after the exam, and
+    what to do when something goes wrong.
+  - The cover sheet has the facts about the exam on one page, and how it works in SEB. The day,
+    the hours, the number of questions, their points added up and the permitted aids are filled
+    in from the quiz. The room, the number of students, extended time, the points to pass and the
+    examiner are dotted lines until you write them in the exam's settings.
+- **The examiner, and whom the supervisor calls,** with a phone number, can be set once for the
+  course, in *Defaults for new exams*. An exam that has its own in its settings uses those. The
+  course's number is never put beside another name.
+- **An exam on a part of the course can have its own credits,** such as `4 hp`, in its settings.
+  Both cover sheets, the PDF and the one in Word, then show those instead of the whole course's.
+- **Your school's logo** on the cover sheet: `logo` and `logo_text` under `[branding]` in
+  `config.toml`.
+- **The cover sheet in Word too, on your school's own form,** if it has one. Put the form in the
+  course as `_exam_templates/_forsattsblad.docx` (`_cover_sheet.docx` in an English course), and
+  write `{{exam.date}}` in it where the day goes. Every sitting then gets a copy with its own
+  details, together with the PDFs. You can change the copy by hand: the tool does not write over
+  it unless you ask for that. A form that asks for the class, the number of pages or the points
+  for grades 4 and 5 can have those too: `{{exam.class}}`, `{{exam.pages}}`, `{{exam.grade_4}}`
+  and `{{exam.grade_5}}`. An exam with points to pass, but none for grades 4 and 5, is pass or
+  fail only: `{{Grade 4: exam.grade_4 points}}`, with the words in the braces, is then left out.
+- **Own or borrowed computers.** `computers` under `[exam]` in `config.toml` says what the
+  students write on (`own`, `loan` or `both`), and `cqs exam new --computers` says it for one
+  sitting. The guides describe that.
+- **The texts are yours to change:** for one sitting, or as a template for the course or for
+  several courses (`guide_templates`). See the user guide, "The papers to hand out".
+- **A short quit password for each sitting,** such as `kolv42`. `cqs exam new` makes it, and
+  `quit_password` in the sitting's `_module.yml` holds it. `cqs exam seb` no longer asks for
+  one. `--password-stdin` and `--no-password` work as before, and what they say is written in
+  `_module.yml` too, so that the supervisor's guide has the same password as the file.
+- **The download link in Canvas says *Download the SEB file*,** as the papers and the panel do.
+  `cqs exam link` gives a link you already have the new text.
+- **The supervisor's guide never goes to Canvas,** since it has the codes. The sync refuses
+  to upload it, whatever the file is called.
+- **A sitting that you already have** gets its PDFs the first time you open one, or run
+  `cqs exam guides`. Its `_module.yml` then gets a quit password, if it has no SEB file yet,
+  and empty lines for what you fill in.
+
+**The Course Board** marks modules that students take in order with a lock, and shows on each
+item what it requires of the student, such as *Must submit*. Its question before a delete now
+says what really goes. It said that a module is deleted with its contents, but Canvas keeps the
+pages, assignments and quizzes, outside any module.
+
 ### Exams: you choose the access code and how students get the SEB file (#79, #80)
 
 What you want for every exam sitting of a course is set once, under `[exam]` in its
@@ -16,13 +112,14 @@ commented out.
   (`--no-access-code`: not this one). The code is two engineering words and a number, such
   as `kugghjul-moment-538`, in Swedish or English as the course. A re-exam made with
   `--from` never gets the exam's code, which students know.
-- **How students get the `.seb` file.** Without a setting, `cqs exam seb` puts the box with
-  the download link on the front page, as before. `link_page = "Info/Exam.qmd"` puts it on
-  that page instead. `link_page = false` puts it nowhere: you hand out the file yourself, and
-  `cqs exam open` no longer asks for a link.
-- **`cqs exam open` ends with what the supervisor needs:** the access code and the control
-  word. It warns if one of the sitting's files has changed since the last sync, since Canvas
-  then still has the earlier version.
+- **You choose how students get the `.seb` file.** `cqs exam seb` writes it, and puts a box
+  with a download link on the front page, or on the page `link_page` names. To hand the file out
+  another way, use `--no-link`, or `link_page = false` for the whole course. **`cqs exam link`**
+  puts the box there afterwards, and `cqs exam link --remove` takes it out. In the Exams panel
+  the link is a choice of its own. `cqs exam open` does not ask for one.
+- **`cqs exam open` ends with what the supervisor needs:** the access code, the control word
+  and the quit password. It warns if one of the sitting's files has changed since the last
+  sync, since Canvas then still has the earlier version.
 - **`cqs check`** reports a setting that is misspelled, stands in the wrong section, or has a
   value that cannot be used. `cqs exam new` and `seb` stop at one that cannot be used; `open`
   and `close` only warn, so a slip in `config.toml` never stops an exam.
@@ -105,8 +202,10 @@ user guide, "Exam sittings under Safe Exam Browser".
   through the institution's login (`[seb] login_hosts`), this sitting's start and receipt
   pages and its quiz, and nothing else, not even an earlier sitting's pages. The filter
   is printed with a self-test. Only the quit password's hash goes into the file.
-  It also puts a box with the download link on the course's front page (or `[exam]
-  link_page`); the next sync uploads the file.
+- **A `.seb` file that no longer fits is noticed,** by `cqs exam status` and the Exams panel:
+  the quiz was made again, a page got a new title and so a new address in Canvas, or the quit
+  password, `also_allow` or `login_hosts` changed. `cqs check` finds all of it but the new
+  title, which only Canvas shows.
 - **Canvas's own login is let through by itself:** `/login*` and `/SAML2/*` on Canvas's
   host, and the institution's own address for Canvas when Canvas sends its login there
   first (`canvas.ju.se` for `ju.instructure.com`), found by following the login redirects.
@@ -119,8 +218,9 @@ user guide, "Exam sittings under Safe Exam Browser".
 - **`seb:quit`** on the receipt page becomes the sitting's own quit URL when synced. A
   receipt page left over from an earlier sitting, or from the dry run, cannot close a
   later sitting's SEB.
-- **`cqs exam open`** publishes the sitting on exam day. It refuses while students cannot
-  download the `.seb` file: not written, linked from no page, or not uploaded as it is now.
+- **`cqs exam open`** publishes the sitting on exam day. It refuses while the `.seb` file is
+  missing or no longer fits, or is linked on a page but not uploaded as it is now. `--force`
+  opens anyway.
   The files it marks published stay "In sync", so the next sync does not send them again.
   **`cqs exam close`**, afterwards, deletes its module and pages in Canvas and keeps the
   quiz, with every attempt and grade, outside any module. It takes the download box off
@@ -137,14 +237,17 @@ user guide, "Exam sittings under Safe Exam Browser".
 ### Fixes
 
 - **Text above the first `#` heading of a preprocessed study guide is no longer dropped
-  (#79).** `cqs exam seb` puts the download box there when the study guide is the front page,
-  so students had no link and `cqs exam open` refused. Other text you had there now shows as
-  well, on the page and in the PDF. The box itself stays out of the PDF.
+  (#79).** `cqs exam link` puts the download box there when the study guide is the front page,
+  so students had no link. Other text you had there now shows as well, on the page and in the
+  PDF. The box itself stays out of the PDF.
 - **`access_code: ""` takes the access code away from a New Quiz.** It used to make Canvas
   ask for a code that did not exist, so no student could start. If the line is only deleted,
   Canvas keeps the code, as before.
 - **A `config.toml` that cannot be read** now gives a message that names the line, in `cqs
   check` and `cqs exam`, instead of a Python error.
+- **`cqs check` says when a question's points are not a number,** such as `points="0,5"` with
+  a decimal comma. It used to say that the quiz was fine, and the sync then stopped at that
+  question.
 - **True/false questions in New Quizzes get the right answer.** Every true/false question
   reached Canvas with *False* as the correct answer, whatever the file said, in `.qmd` and
   `.json` quizzes alike. The answers are rendered before upload, and the rendered answer

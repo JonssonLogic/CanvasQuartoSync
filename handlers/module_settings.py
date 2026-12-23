@@ -96,8 +96,25 @@ class Requirement:
             return f'min_score {self.min_score:g}'
         return self.type
 
+    @property
+    def label(self):
+        """In words, for a row on the Course Board: 'Must submit'. '' for none."""
+        if self.type == 'min_score':
+            return 'Must score' + (f' at least {self.min_score:g}' if self.min_score is not None else '')
+        return _LABELS.get(self.type, '')
+
+
+_LABELS = {'must_view': 'Must view', 'must_mark_done': 'Must mark as done',
+           'must_contribute': 'Must contribute', 'must_submit': 'Must submit'}
 
 NO_REQUIREMENT = Requirement('')
+
+
+def canvas_requirement(value):
+    """Canvas's ``completion_requirement`` of a module item (a dict or None)."""
+    if not isinstance(value, dict) or not value.get('type'):
+        return NO_REQUIREMENT
+    return Requirement(value['type'], value.get('min_score'))
 
 
 def parse_requirement(value):

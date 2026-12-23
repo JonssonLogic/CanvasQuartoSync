@@ -1,7 +1,11 @@
 """Tests for handlers/qmd_quiz_parser.py — QMD quiz format parsing."""
 
+import pytest
+
+from handlers.new_quiz_handler import NewQuizHandler
 from handlers.qmd_quiz_parser import (
     parse_qmd_quiz,
+    question_points,
     _extract_frontmatter,
     _parse_attributes,
     _strip_indent,
@@ -417,6 +421,22 @@ Q?
 """
         _, questions = parse_qmd_quiz(content)
         assert questions[0]["points_possible"] == 5
+
+    @pytest.mark.parametrize("written, points", [
+        ("", 1), ("points=5", 5), ('points="0.5"', 0.5), ('points_possible="2.0"', 2), ("points=0", 0)])
+    def test_the_points_are_those_the_sync_sends(self, written, points):
+        """The total on an exam's cover sheet is added up from them."""
+        _, (question,) = parse_qmd_quiz(f":::: {{.question {written}}}\nQ?\n\n- [x] A\n::::\n")
+        assert question_points(question) == points
+        assert NewQuizHandler()._transform_question(question, 1)["points_possible"] == points
+
+    def test_a_question_in_json_without_points(self):
+        assert question_points({}) == NewQuizHandler()._transform_question({}, 1)["points_possible"] == 1
+
+    @pytest.mark.parametrize("points", ["0,5", "två", "", None, float("nan"), float("inf")])
+    def test_points_that_are_no_number(self, points):
+        with pytest.raises(ValueError, match="points should be a number such as 2 or 0.5, got"):
+            question_points({"points_possible": points})
 
     def test_quiz_metadata_preserved(self):
         content = """---

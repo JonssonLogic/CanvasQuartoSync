@@ -20,7 +20,12 @@ import * as vscode from 'vscode';
 //   TOOLS
 //     Import from Canvas
 //     Diff with Canvas
+//     Course Board
+//     Exams
+//     Calendar
+//     Grade Rollup
 //     Open Preview
+//     Purge Canvas Course
 //
 //   DOCUMENTATION
 //     Calendar in Outlook
@@ -121,6 +126,11 @@ export function registerSidebarViews(
       label: 'Course Board',
       icon: 'list-tree',
       command: 'cqs.openCourseBoard',
+    },
+    {
+      label: 'Exams',
+      icon: 'mortar-board',
+      command: 'cqs.openExams',
     },
     {
       label: 'Calendar',

@@ -1,0 +1,54 @@
+# {{< meta exam.kind >}}
+
+## {{< meta exam.full_course >}}
+
+### {{< meta exam.name >}}
+
+Datum
+:   {{< meta exam.date >}}
+
+Tid
+:   {{< meta exam.start >}}–{{< meta exam.end >}} ({{< meta exam.minutes >}} minuter)
+
+Förlängd skrivtid
+:   {{< meta exam.extended_time >}}
+
+Plats
+:   {{< meta exam.room >}}
+
+Antal studenter
+:   {{< meta exam.students >}}
+
+Tentamensform
+:   Quiz i Canvas med {{< meta exam.questions >}}, på [studentens egen [eller en lånad]{.content-visible when-meta="exam.loan_computer"} dator]{.content-visible when-meta="exam.own_computer"}[en lånad dator]{.content-visible unless-meta="exam.own_computer"} i Safe Exam Browser (SEB). Inga papper delas ut.
+
+Tillåtna hjälpmedel
+:   **{{< meta exam.aids >}}.** Ingen AI-assistans. Endast Canvas får vara på skärmen. Att använda något annat hjälpmedel räknas som fusk. Det gäller också om SEB inte fungerar och studenten skriver i en vanlig webbläsare.
+
+Examinator
+:   {{< meta exam.examiner >}}
+
+Examinator besöker salen
+:   Nej
+
+Lärare nås under tentamen
+:   {{< meta exam.contact >}}, {{< meta exam.contact_phone >}}\
+    under hela skrivtiden, kl.\ {{< meta exam.start >}}–{{< meta exam.end >}}
+
+Betygsättning
+:   [Maximalt {{< meta exam.points >}} poäng. För godkänt krävs {{< meta exam.pass_points >}} poäng. Examinatorn rättar och rapporterar resultatet.]{.content-visible unless-meta="exam.dry_run"}[Provkörningen ger inga poäng.]{.content-visible when-meta="exam.dry_run"}
+
+Återlämning
+:   [Resultatet finns i Canvas när examinatorn har rapporterat det.]{.content-visible unless-meta="exam.dry_run"}[Provkörningen har inget resultat.]{.content-visible when-meta="exam.dry_run"}
+
+> **Safe Exam Browser: så går tentan till**
+>
+> 1. [[Studenterna ska ha installerat SEB och gjort provkörningen.]{.content-visible unless-meta="exam.dry_run"}[Studenterna ska ha installerat SEB.]{.content-visible when-meta="exam.dry_run"} De har med laddad dator, laddare och mobil (för inloggningen). [På de lånade datorerna finns SEB redan.]{.content-visible when-meta="exam.loan_computer"}]{.content-visible when-meta="exam.own_computer"}[Studenterna skriver på lånade datorer, där SEB är installerat, och har med mobil (för inloggningen).]{.content-visible unless-meta="exam.own_computer"}
+> 2. **Före start:** studenten dubbelklickar på SEB-filen, `{{< meta exam.seb_file >}}`. I SEB loggar studenten in i Canvas och godkänner i mobilen. Då visas tentans startsida, och där väntar studenten.
+> 3. **Mobilerna:** efter inloggningen lämnar studenten ifrån sig mobilen. Alla mobiler ska vara insamlade innan [åtkomstkoden skrivs upp]{.content-visible when-meta="exam.has_access_code"}[tentan börjar]{.content-visible unless-meta="exam.has_access_code"}.
+> 4. **Kl.\ {{< meta exam.start >}}:** [skriv **åtkomstkoden** på tavlan. Sudda ut den när alla har kommit in i tentan.]{.content-visible when-meta="exam.has_access_code"}[säg att tentan börjar. Kontrollera att alla kommer in i den.]{.content-visible unless-meta="exam.has_access_code"}
+> 5. **Under tentan:** endast SEB med Canvas får synas på skärmen. Något annat är en avvikelse: anteckna namn, klockslag och vad du såg.
+> 6. **Klar:** studenten lämnar in och visar sidan med kontrollordet, som bara går att öppna när tentan är inlämnad. Pricka av studenten på listan. Studenten avslutar SEB, hämtar mobilen och går.
+> 7. **Krånglar något:** se tentavaktsguiden. Hjälper inte det: ring läraren ovan.
+>
+> > [Åtkomstkoden, kontrollordet]{.content-visible when-meta="exam.has_access_code"}[Kontrollordet]{.content-visible unless-meta="exam.has_access_code"} och avslutslösenordet står i tentavaktsguiden, som tentavakten får separat. Avslutslösenordet visas aldrig för studenterna.

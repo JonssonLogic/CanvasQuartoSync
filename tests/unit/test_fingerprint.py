@@ -7,8 +7,10 @@ result changes.
 
 import os
 
+import pytest
+
 from handlers.fingerprint import (
-    file_fingerprint, referenced_local_files, source_fingerprint,
+    _without_paper_settings, file_fingerprint, referenced_local_files, source_fingerprint,
 )
 
 
@@ -98,6 +100,44 @@ class TestWhatCounts:
         root_b, page_b = _course(tmp_path / "b")
         assert (source_fingerprint(str(page_a), str(root_a))
                 == source_fingerprint(str(page_b), str(root_b)))
+
+
+class TestPapersForAnExam:
+    """What config.toml holds for the papers to hand out for an exam is on no page in Canvas.
+    The teacher fills it in just before the exam, when the course must not be sent again."""
+
+    CONFIG = ('course_id = 1\n\n[branding]\ncss = "branding.css"\n{logo}\n'
+              '[exam]\nstart = "08:00"\n{exam}\n[tables]\nstyle = ["striped"]\n')
+
+    def _fingerprint(self, tmp_path, logo="", exam=""):
+        """A page's, in a course with these lines in config.toml."""
+        page = tmp_path / "Page.qmd"
+        page.write_text("Text.\n", encoding="utf-8")
+        (tmp_path / "config.toml").write_text(self.CONFIG.format(logo=logo, exam=exam), encoding="utf-8")
+        return source_fingerprint(str(page), str(tmp_path))
+
+    @pytest.mark.parametrize("lines", [
+        {"exam": 'contact = "Anna Berg"   # the teacher\ncontact_phone = "070-174 06 05"\n'},
+        {"exam": 'examiner="Anna = Berg"\n  computers = "loan"\nguide_templates = "../Mallar"\n'},
+        {"logo": 'logo = "files/logo.svg"\nlogo_text = "School of Engineering"\n'},
+    ])
+    def test_it_does_not_count(self, tmp_path, lines):
+        assert self._fingerprint(tmp_path, **lines) == self._fingerprint(tmp_path)
+
+    @pytest.mark.parametrize("lines", [
+        {"exam": 'link_page = "Info.qmd"\n'},
+        {"exam": 'logo = "x.svg"\n'},                # not a setting there
+        {"logo": 'canvas_css_url = "https://x.se/a.css"\n'},
+        {"logo": 'contact = "Anna"\n'},
+    ])
+    def test_everything_else_does(self, tmp_path, lines):
+        assert self._fingerprint(tmp_path, **lines) != self._fingerprint(tmp_path)
+
+    def test_a_course_without_them_keeps_the_fingerprints_it_has(self):
+        """Or the first sync after an update would send all of its pages again."""
+        config = (b'# x\ncourse_id = 1\nlogo = "x"\n[branding]\ncss = "b.css"\n# logo = "y"\n\n'
+                  b'[exam]\naccess_code = true\n# contact = "Anna"\n[seb]\nlogin_hosts = [\n  "a.se",\n]\n')
+        assert _without_paper_settings(config) == config
 
 
 class TestReferenceScan:

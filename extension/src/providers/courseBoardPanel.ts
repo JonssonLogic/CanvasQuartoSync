@@ -65,6 +65,8 @@ interface ModuleItem {
   offline?: boolean;
   // false: a Canvas item whose file the course layout leaves out.
   included?: boolean;
+  // What students must do with the item, in words, or ''. Absent from an older cqs.
+  requirement?: string;
 }
 
 interface Module {
@@ -75,6 +77,8 @@ interface Module {
   local_dir?: string;
   in_layout?: boolean;        // a module of the local course
   unlisted?: string[];        // files in the folder the sync leaves out
+  sequential?: boolean;       // students go through the requirements in order
+  exam?: boolean;             // an exam of the Exams panel. Absent from an older cqs.
 }
 
 interface Problem {
@@ -724,20 +728,41 @@ async function handleCreateModule(extensionPath: string): Promise<void> {
   await refreshPanel(extensionPath);
 }
 
+/**
+ * What a delete does, for each kind of row that is selected. Canvas keeps what a module holds: only a
+ * row outside modules ('content', #60) is the page or the quiz itself.
+ */
+function deleteDetail(items: Record<string, unknown>[]): string {
+  const say = (which: (i: Record<string, unknown>) => boolean, one: string, more: string): string[] => {
+    const n = items.filter(which).length;
+    return n ? [`${n} ${n === 1 ? one : more}`] : [];
+  };
+  const exams = items.filter(i => i.exam).map(i => `"${i.exam}"`);
+  return [
+    ...say(i => i.target === 'module' && i.module_id != null,
+      'module is deleted in Canvas, and so is its folder on your computer. Its pages, assignments and quizzes stay in Canvas, outside any module.',
+      'modules are deleted in Canvas, and so are their folders on your computer. Their pages, assignments and quizzes stay in Canvas, outside any module.'),
+    ...say(i => i.target === 'module' && i.module_id == null,
+      'module that is not in Canvas: its folder on your computer is deleted.',
+      'modules that are not in Canvas: their folders on your computer are deleted.'),
+    ...say(i => i.target === 'item',
+      'item is taken out of its module in Canvas, and its file on your computer is deleted. The page, assignment or quiz itself stays in Canvas.',
+      'items are taken out of their modules in Canvas, and their files on your computer are deleted. The pages, assignments and quizzes themselves stay in Canvas.'),
+    ...say(i => i.target === 'content',
+      'item outside modules is deleted in Canvas, with all that students have submitted to it, and so is its file on your computer.',
+      'items outside modules are deleted in Canvas, with all that students have submitted to them, and so are their files on your computer.'),
+    ...say(i => i.target === 'local_file', 'file on your computer is deleted.', 'files on your computer are deleted.'),
+    ...(exams.length ? [`${exams.join(' and ')} ${exams.length === 1 ? 'is an exam' : 'are exams'}. To delete `
+      + `${exams.length === 1 ? 'its pages and its quiz' : 'their pages and quizzes'} in Canvas too, use Delete exam in the Exams panel instead.`] : []),
+    'This cannot be undone.',
+  ].join('\n\n');
+}
+
 async function handleBatchDelete(extensionPath: string, items: Record<string, unknown>[]): Promise<void> {
   const ws = getCourseRoot();
   if (!ws || !items || items.length === 0) return;
 
-  const modCount = items.filter(i => i.target === 'module').length;
-  // 'content': a page, assignment or quiz outside modules, deleted itself (#60).
-  const itemCount = items.filter(i => i.target === 'item' || i.target === 'content').length;
-  const localCount = items.filter(i => i.target === 'local_file').length;
-  const parts: string[] = [];
-  if (modCount) parts.push(`${modCount} module${modCount > 1 ? 's' : ''} (and their contents)`);
-  if (itemCount) parts.push(`${itemCount} Canvas item${itemCount > 1 ? 's' : ''}`);
-  if (localCount) parts.push(`${localCount} local file${localCount > 1 ? 's' : ''}`);
-  const detail = 'This will permanently delete: ' + parts.join(', ') + '.\nLocal files matched to Canvas items will also be removed. This cannot be undone.';
-
+  const detail = deleteDetail(items);
   const choice = await vscode.window.showWarningMessage(
     `Delete ${items.length} selected item${items.length > 1 ? 's' : ''}?`,
     { modal: true, detail },
@@ -1162,6 +1187,7 @@ interface RowContext {
   modDir: string;
   modName: string;
   modId: number | null;
+  sequential: boolean;
 }
 
 // Files outside modules that can be published on their own; a file's state is
@@ -1206,6 +1232,10 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
     ? '<span class="canvas-link" tabindex="0" role="link" data-kbd onclick="event.stopPropagation();' + canvasOpen + '" title="Open in Canvas">' + ci('link-external') + '</span>'
     : '';
   const clickCls = titleClick ? ' clickable' : '';
+  const requirement = item.requirement
+    ? '<span class="requirement" title="' + esc('Completion requirement in the module.'
+      + (ctx.sequential ? ' The items after it stay locked until it is met.' : '')) + '">' + esc(item.requirement) + '</span>'
+    : '';
 
   // The type is the icon's tooltip; there is no type column. Whether it is
   // in Canvas yet is the status column's job.
@@ -1252,10 +1282,11 @@ function renderItemRow(item: ModuleItem, ctx: RowContext): string {
   const ru = hasLocal ? rollups.get(rollupKey(item.local_path!)) : undefined;
   if (ru) {
     h += '<span class="title has-rollup"><span class="title-text"' + titleClick + '>' + esc(item.title) + '</span>'
-      + '<span class="rollup-ctl" data-rollup="' + esc(rollupKey(item.local_path!)) + '">'
+      + requirement + '<span class="rollup-ctl" data-rollup="' + esc(rollupKey(item.local_path!)) + '">'
       + renderRollupCtl(ru) + '</span></span>';
   } else {
-    h += '<span class="title has-rollup"><span class="title-text"' + titleClick + '>' + esc(item.title) + '</span></span>';
+    h += '<span class="title has-rollup"><span class="title-text"' + titleClick + '>' + esc(item.title) + '</span>'
+      + requirement + '</span>';
   }
   // The Canvas link has its own column, so the arrows line up row to row.
   // The cell is always there, empty when there is no link, or the cells
@@ -1440,14 +1471,17 @@ function renderBody(data: StructureData): string {
       + '" data-mi="' + mi + '" data-key="' + esc(mod.name) + '" data-dir="' + esc(localDir) + '" data-inlayout="' + (dragMod ? '1' : '0') + '">';
     h += '<div class="module-header"' + (dragMod ? ' draggable="true" title="Drag to reorder modules"' : '') + '>';
     if (dragMod) h += '<span class="drag-handle">&#x2807;</span>';
-    const modDelData = esc(JSON.stringify({ target: 'module', module_id: mod.id, local_dir: localDir || (hasCanvas ? modDir : '') }));
+    const modDelData = esc(JSON.stringify({ target: 'module', module_id: mod.id, local_dir: localDir || (hasCanvas ? modDir : ''),
+      exam: mod.exam ? mod.name : undefined }));
     // A selection like the rows' own, not a red delete box: what happens to
     // the selection is chosen in the bar at the bottom.
     h += '<input type="checkbox" class="item-cb mod-cb" onclick="event.stopPropagation();onCheckChanged()" data-kind="delete" data-delete="' + modDelData.replace(/"/g, '&quot;') + '" title="Select the module"> ';
     h += '<span class="toggle" id="toggle-' + mi + '" onclick="toggleModule(' + mi + ')">&#9660;</span> ';
     h += '<span class="mod-name" onclick="toggleModule(' + mi + ')" tabindex="0" role="button" data-kbd'
       + ' title="Enter opens or closes the module' + (dragMod ? '; Alt+Up/Down moves it' : '') + '"'
-      + ' style="flex:1;cursor:pointer">' + esc(mod.name) + '</span>';
+      + ' style="flex:1;cursor:pointer">' + esc(mod.name)
+      + (mod.sequential ? ' <span class="sequential" title="Students go through this module\'s requirements in order: an item stays '
+        + 'locked until the ones before it are done.">' + ci('lock') + ' In order</span>' : '') + '</span>';
     // The module's state is text, like a row's status; publishing is a
     // button, the same one the rows have.
     if (!hasCanvas && online) {
@@ -1509,6 +1543,7 @@ function renderBody(data: StructureData): string {
 
     const rowCtx: RowContext = {
       online, ordered, inLayout, hasCanvas, localDir, modDir, modName: mod.name, modId: mod.id,
+      sequential: !!mod.sequential,
     };
     for (const item of mod.items) {
       h += renderItemRow(item, rowCtx);
@@ -1572,7 +1607,7 @@ function renderBody(data: StructureData): string {
       + (online ? needsSummary(rootRows) : rootRows.length + ' files') + '</span></div>';
     h += '<div class="module-items">';
     const rootCtx: RowContext = {
-      online, ordered, inLayout: true, hasCanvas: true, localDir: '', modDir: '', modName: '', modId: null,
+      online, ordered, inLayout: true, hasCanvas: true, localDir: '', modDir: '', modName: '', modId: null, sequential: false,
     };
     for (const item of rootRows) {
       h += renderItemRow(item, rootCtx);
@@ -1789,6 +1824,9 @@ body.vscode-high-contrast .filter-chip.active{border-color:var(--vscode-contrast
 .item .title.has-rollup{display:flex;align-items:center;gap:8px;min-width:0}
 .item .title-text{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item .title.has-rollup .rollup-ctl{margin-left:auto}
+.requirement,.sequential{flex:none;font-size:11px;font-weight:400;color:var(--vscode-descriptionForeground);white-space:nowrap}
+.sequential{margin-left:6px}
+.sequential .codicon{font-size:12px}
 .rollup-summary{grid-column:1/-1;padding:2px 10px 8px 52px;font-size:12px}
 ${ROLLUP_CSS}
 /* Narrow panels. Rows are subgrid and auto-placed, so a hidden cell must

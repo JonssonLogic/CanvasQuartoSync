@@ -209,8 +209,9 @@ The extension adds a full GUI on top of the Python sync tool:
   - **Create modules** directly from the board (Draft or Published)
   - **Create new items** (Page, Assignment, Quiz, External URL) inside any module, with auto-suffixed titles (`New Page`, `New Page 2`, …)
   - **Publish/unpublish toggles** on every module and item
-  - **Batch delete** modules and items via per-row checkboxes with a modal confirm dialog (removes Canvas content and matched local files)
+  - **Batch delete** modules and items via per-row checkboxes, after a question that says what will go (the pages, assignments and quizzes of a module stay in Canvas)
   - **Sticky header** with quick Refresh and `+ New Module` actions
+- **Exams**: every exam sitting under Safe Exam Browser in one view, with its state and what the next step needs; create, sync, open, close and delete from there. Forms for what one exam has, such as its hours and room, and for what the course has for all of them. The SEB file, the guides for the students and the exam supervisor, and the exam's cover sheet are made for you, the cover sheet also in Word if your school has a form for it
 
 ## CLI Usage
 

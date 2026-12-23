@@ -165,6 +165,26 @@ class TestNew:
         _new(monkeypatch, course, "Provkörning", "--date", "2027-01-08", "--kind", "dry-run")
         assert _quiz(course, "Provkörning 2027-01-08").metadata["canvas"]["points"] == 0
 
+    @pytest.mark.parametrize("kind, points", [
+        ([], {}), (["--kind", "exam"], {}), (["--kind", "dry-run"], {"points": 0})])
+    def test_the_0_of_a_dry_run_is_not_copied_to_a_real_exam(self, course, monkeypatch, kind, points):
+        """The real exam would be worth nothing in Canvas."""
+        _new(monkeypatch, course, "Provkörning", "--date", "2027-01-08", "--kind", "dry-run", "--start", "08:15")
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15", "--from", "Provkörning", *kind)
+        meta = _quiz(course, "Tentamen 2027-01-15").metadata["canvas"]
+        assert {k: v for k, v in meta.items() if k == "points"} == points
+        assert meta["unlock_at"] == "2027-01-15T08:15"              # the rest is copied
+
+    @pytest.mark.parametrize("kind, points", [("exam", 40), ("dry-run", 40), ("exam", 0)])
+    def test_a_total_that_somebody_wrote_is_copied(self, course, monkeypatch, kind, points):
+        _new(monkeypatch, course, "Första", "--date", "2027-01-08", "--kind", kind)
+        q = course / "Första 2027-01-08" / "tentaquiz.qmd"
+        text = q.read_text(encoding="utf-8").replace("  points: 0\n", "")
+        q.write_text(text.replace("  type: new_quiz\n", f"  type: new_quiz\n  points: {points}\n"), encoding="utf-8")
+        for name, options, total in (("Omtenta", [], points), ("Prov", ["--kind", "dry-run"], 0)):
+            _new(monkeypatch, course, name, "--date", "2027-03-20", "--from", "Första", *options)
+            assert _quiz(course, f"{name} 2027-03-20").metadata["canvas"]["points"] == total
+
     def test_english_names(self, course, monkeypatch):
         (course / "config.toml").write_text(CONFIG.format(lang="english"), encoding="utf-8")
         _new(monkeypatch, course, "Exam", "--date", "2027-01-15")
@@ -291,6 +311,101 @@ class TestAccessCode:
         assert level == "warning" and "has no access_code" in message
 
 
+class TestQuitPassword:
+    """Every sitting has its own, short enough to type on a student's computer."""
+
+    def _password(self, course, folder):
+        return find_sitting(str(course), folder).exam.quit_password
+
+    def test_made_with_the_sitting(self, course, monkeypatch, capsys):
+        _new(monkeypatch, course, "Tentamen", "--date", "2027-01-15")
+        password = self._password(course, "Tentamen")
+        assert re.fullmatch(r"[a-z]{4,6}[1-9]\d", password)               # such as kolv42
+        assert f"Quit password: {password} (for the exam supervisor)" in capsys.readouterr().out
+
+    def test_a_re_exam_gets_a_new_one(self, course, monkeypatch):
+        """Supervisors of the exam know its password."""
+        from handlers import exam_templates as t
+        words = iter(("kolv42", "axel17"))
+        monkeypatch.setattr(t, "quit_password", lambda language, unlike="": next(words))
+        _new(monkeypatch, course, "Tentamen")
+        _new(monkeypatch, course, "Omtenta", "--from", "Tentamen")
+        assert (self._password(course, "Tentamen"), self._password(course, "Omtenta")) == ("kolv42", "axel17")
+
+    def test_no_word_from_the_access_code(self, monkeypatch):
+        """That one stands on the board."""
+        from handlers import exam_templates as t
+        monkeypatch.setitem(t._CODE_WORDS, "swedish", ("axel", "svets", "kolv", "vevstake"))
+        for _ in range(50):
+            assert re.fullmatch(r"kolv[1-9]\d", t.quit_password("swedish", unlike="axel-svets-538"))
+
+    @pytest.mark.parametrize("language", ["swedish", "english"])
+    def test_there_are_words_enough(self, language):
+        from handlers.exam_templates import _CODE_WORDS
+        assert len([w for w in _CODE_WORDS[language] if len(w) <= 6]) >= 25      # times 90 numbers
+
+
+class TestComputers:
+    """Own computers, the school's or both: what the guides describe."""
+
+    def _of(self, course, folder):
+        return find_sitting(str(course), folder).exam.computers
+
+    def test_the_option_then_the_exam_copied_from_then_the_setting(self, course, monkeypatch):
+        _new(monkeypatch, course, "A")
+        assert self._of(course, "A") == "both"
+        _new(monkeypatch, course, "B", "--computers", "loan")
+        _new(monkeypatch, course, "C", "--from", "B")
+        _new(monkeypatch, course, "D", "--from", "B", "--computers", "own")
+        assert [self._of(course, x) for x in "BCD"] == ["loan", "loan", "own"]
+        from handlers import config
+        text = (course / "config.toml").read_text(encoding="utf-8")
+        (course / "config.toml").write_text(text + 'computers = "own"\n', encoding="utf-8")
+        config._config_cache.clear()
+        _new(monkeypatch, course, "E")
+        assert self._of(course, "E") == "own"
+
+
+class TestCoverSheet:
+
+    def test_a_re_exam_needs_the_same_points_but_has_its_own_day(self, course, monkeypatch):
+        """The room and the students are not those of the exam it is copied from."""
+        _new(monkeypatch, course, "Tentamen")
+        path = course / "Tentamen" / "_module.yml"
+        text = path.read_text(encoding="utf-8")
+        for key, value in (("room", "E2 401"), ("students", "14"), ("extended_time", "Ingen."), ("pass_points", "32"),
+                           ("credits", "4 hp")):
+            assert f'  {key}: ""' in text
+            text = text.replace(f'  {key}: ""', f'  {key}: "{value}"')
+        path.write_text(text, encoding="utf-8")
+        _new(monkeypatch, course, "Omtenta", "--from", "Tentamen")
+        block = find_sitting(str(course), "Omtenta").exam
+        assert [block.cover[k] for k in ("room", "students", "extended_time", "pass_points")] == ["", "", "", "32"]
+        assert block.cover["credits"] == "4 hp"
+
+    def test_a_re_exam_has_the_same_people(self, course, monkeypatch):
+        _new(monkeypatch, course, "Tentamen")
+        assert find_sitting(str(course), "Tentamen").exam.examiner == ""
+        path = course / "Tentamen" / "_module.yml"
+        text = path.read_text(encoding="utf-8")
+        assert '  examiner: ""\n  contact: "" ' in text
+        path.write_text(text.replace('examiner: ""', "examiner: 'Bo \"Bosse\" Ek'").replace(
+            'contact: ""', "contact: 'Bo Ek: sal #2'").replace(
+            'contact_phone: ""', 'contact_phone: "070-174 06 06"'), encoding="utf-8")
+        _new(monkeypatch, course, "Omtenta", "--from", "Tentamen")
+        block = find_sitting(str(course), "Omtenta").exam
+        assert (block.examiner, block.contact, block.contact_phone) == ('Bo "Bosse" Ek', "Bo Ek: sal #2", "070-174 06 06")
+
+    @pytest.mark.parametrize("lang, phrase", [("swedish", "Ingen student har förlängd skrivtid."),
+                                              ("english", "No student has extended writing time.")])
+    def test_the_usual_answer_is_there_to_copy(self, course, monkeypatch, lang, phrase):
+        from handlers import config
+        (course / "config.toml").write_text(CONFIG.format(lang=lang), encoding="utf-8")
+        config._config_cache.clear()
+        _new(monkeypatch, course, "Tentamen")
+        assert f'"{phrase}"' in (course / "Tentamen" / "_module.yml").read_text(encoding="utf-8")
+
+
 class TestRefused:
 
     @pytest.mark.parametrize("old, new, fragment", [
@@ -309,6 +424,9 @@ class TestRefused:
         (["Tentamen", "--start", "8"], "a time such as"),
         (["Tentamen", "--with-questions"], "needs --from"),
         (["Ten/tamen"], "cannot be a folder name"),
+        # The address of a link ends at a # or a ), and the sync would not find the .seb file.
+        (["Tentamen #2"], "cannot be a folder name"),
+        (["Tentamen (del 1)"], "cannot be a folder name"),
     ])
     def test_bad_input(self, course, monkeypatch, capsys, argv, fragment):
         assert _new(monkeypatch, course, *argv) == 2
@@ -326,7 +444,7 @@ class TestRefused:
 
 
 class TestModulesLines:
-    """The two helpers change one line and keep the author's file as written."""
+    """The helpers change the lines they are asked about and keep the author's file as written."""
 
     def test_append_keeps_crlf(self, tmp_path):
         from handlers.course_layout import append_modules_line
@@ -350,6 +468,31 @@ class TestModulesLines:
         assert replace_modules_line(str(tmp_path), "Tenta", "Tenta/quiz.qmd")
         assert append_modules_line(str(tmp_path), "B")
         assert (tmp_path / "_modules.yml").read_bytes() == b"# x\r\n- A\r\n- Tenta/quiz.qmd\r\n- B\r\n"
+
+    def test_unlist_a_folder(self, tmp_path):
+        """Its own line and those of files in it, whatever they look like. Not the ones that start alike."""
+        from handlers.course_layout import unlist_folder
+        path = tmp_path / "_modules.yml"
+        path.write_bytes("# Kursens ordning\r\n- A   # först\r\n\r\n- Tenta: Tentamen i mekanik  # nu\r\n"
+                         "# - Tenta\r\n- 'tenta/quiz.qmd'\r\n- Tenta 2\r\n- Tentafrågor/x.qmd\r\n".encode())
+        assert unlist_folder(str(tmp_path), "Tenta")
+        assert path.read_bytes().decode() == ("# Kursens ordning\r\n- A   # först\r\n\r\n# - Tenta\r\n- Tenta 2\r\n"
+                                              "- Tentafrågor/x.qmd\r\n")
+        before = path.stat().st_mtime_ns
+        assert not unlist_folder(str(tmp_path), "Tenta") and path.stat().st_mtime_ns == before
+
+    def test_unlist_an_entry_over_two_lines(self, tmp_path):
+        from handlers.course_layout import MODULES_FILE, read_list, unlist_folder
+        path = tmp_path / MODULES_FILE
+        path.write_text("- A\n- Tenta:\n    Tentamen i mekanik\n- B: Bee\n", encoding="utf-8")
+        assert unlist_folder(str(tmp_path), "Tenta")
+        assert read_list(str(path)) == [("A", None), ("B", "Bee")]
+
+    def test_unlist_the_only_one_and_without_a_file(self, tmp_path):
+        from handlers.course_layout import MODULES_FILE, read_list, unlist_folder
+        assert not unlist_folder(str(tmp_path), "Tenta") and not (tmp_path / MODULES_FILE).exists()
+        (tmp_path / MODULES_FILE).write_text("- Tenta\n", encoding="utf-8")
+        assert unlist_folder(str(tmp_path), "Tenta") and read_list(str(tmp_path / MODULES_FILE)) == []
 
     def test_append_to_a_file_without_a_last_newline(self, tmp_path):
         from handlers.course_layout import append_modules_line

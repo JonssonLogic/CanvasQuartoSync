@@ -1,0 +1,54 @@
+# {{< meta exam.kind >}}
+
+## {{< meta exam.full_course >}}
+
+### {{< meta exam.name >}}
+
+Date
+:   {{< meta exam.date >}}
+
+Time
+:   {{< meta exam.start >}}–{{< meta exam.end >}} ({{< meta exam.minutes >}} minutes)
+
+Extended writing time
+:   {{< meta exam.extended_time >}}
+
+Place
+:   {{< meta exam.room >}}
+
+Number of students
+:   {{< meta exam.students >}}
+
+Form of the exam
+:   Quiz in Canvas with {{< meta exam.questions >}}, on [the student's own [or a borrowed]{.content-visible when-meta="exam.loan_computer"} computer]{.content-visible when-meta="exam.own_computer"}[a borrowed computer]{.content-visible unless-meta="exam.own_computer"} in Safe Exam Browser (SEB). No papers are handed out.
+
+Permitted aids
+:   **{{< meta exam.aids >}}.** No AI assistance. Only Canvas may be on the screen. Using any other aid counts as cheating. This also applies if SEB does not work and the student writes in an ordinary web browser.
+
+Examiner
+:   {{< meta exam.examiner >}}
+
+Examiner visits the room
+:   No
+
+Teacher on call during the exam
+:   {{< meta exam.contact >}}, {{< meta exam.contact_phone >}}\
+    during the whole exam, {{< meta exam.start >}}–{{< meta exam.end >}}
+
+Grading
+:   [At most {{< meta exam.points >}} points. {{< meta exam.pass_points >}} points are needed to pass. The examiner marks the exam and reports the result.]{.content-visible unless-meta="exam.dry_run"}[The dry run gives no points.]{.content-visible when-meta="exam.dry_run"}
+
+Results
+:   [The result is in Canvas once the examiner has reported it.]{.content-visible unless-meta="exam.dry_run"}[The dry run has no result.]{.content-visible when-meta="exam.dry_run"}
+
+> **Safe Exam Browser: how the exam works**
+>
+> 1. [[The students are to have installed SEB and done the dry run.]{.content-visible unless-meta="exam.dry_run"}[The students are to have installed SEB.]{.content-visible when-meta="exam.dry_run"} They bring a charged computer, its charger and their phone (for the login). [The borrowed computers have SEB already.]{.content-visible when-meta="exam.loan_computer"}]{.content-visible when-meta="exam.own_computer"}[The students write on borrowed computers, where SEB is installed, and bring their phone (for the login).]{.content-visible unless-meta="exam.own_computer"}
+> 2. **Before the start:** the student double-clicks the SEB file, `{{< meta exam.seb_file >}}`. In SEB, the student logs in to Canvas and approves on the phone. The exam's start page then appears, where the student waits.
+> 3. **The phones:** after logging in, the student hands over the phone. All phones must be collected before [the access code is written up]{.content-visible when-meta="exam.has_access_code"}[the exam starts]{.content-visible unless-meta="exam.has_access_code"}.
+> 4. **At {{< meta exam.start >}}:** [write the **access code** on the board. Erase it when everyone has got into the exam.]{.content-visible when-meta="exam.has_access_code"}[say that the exam has started. Check that everyone gets into it.]{.content-visible unless-meta="exam.has_access_code"}
+> 5. **During the exam:** only SEB with Canvas may be on the screen. Anything else is an irregularity: note the name, the time and what you saw.
+> 6. **Done:** the student submits and shows the page with the control word, which opens only once the exam is submitted. Tick the student off on the list. The student quits SEB, collects the phone and leaves.
+> 7. **If something goes wrong:** see the supervisor guide. If that does not help, call the teacher above.
+>
+> > [The access code, the control word]{.content-visible when-meta="exam.has_access_code"}[The control word]{.content-visible unless-meta="exam.has_access_code"} and the quit password are in the supervisor guide, which the exam supervisor gets separately. The quit password is never shown to the students.

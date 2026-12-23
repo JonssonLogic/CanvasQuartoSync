@@ -93,6 +93,7 @@ class PageHandler(BaseHandler):
                 }
             }
 
+            old_address = page_obj.url if page_obj else None
             if page_obj: # Found in Canvas but needs update
                 logger.info("    [yellow]Updating page:[/yellow] %s", title)
                 logger.debug("    Matched by cached ID: %s", page_obj.page_id)
@@ -137,6 +138,9 @@ class PageHandler(BaseHandler):
                 store_canvas_hash(content_root, file_path, resolve_stored_html(
                     page_obj, 'body', html_body,
                     lambda: course.get_page(page_obj.url)), kind='page')
+                if old_address and page_obj.url != old_address:     # Canvas makes it from the title
+                    from handlers.exam_sitting import resend_pages_linking
+                    resend_pages_linking(content_root, file_path)
         else:
             # If we didn't need render, page_obj is already set from cache
             pass

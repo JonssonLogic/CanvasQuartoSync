@@ -66,7 +66,8 @@ result (`handlers/fingerprint.py`):
 - the **local files it references**: images, `{{< include >}}` files, a quiz's
   description file. Replacing an image re-publishes the page that shows it;
 - the **course-wide render inputs**: `_quarto.yml`, `branding.css`, `config.toml`.
-  Changing these used to sync as a no-op (#30).
+  Changing these used to sync as a no-op (#30). Settings in `config.toml` that are only
+  on the papers to hand out for an exam, such as `contact`, are left out.
 
 Links to other content files are not followed: they become Canvas URLs, so
 editing the target does not change the linking page.

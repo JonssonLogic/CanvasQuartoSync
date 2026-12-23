@@ -14,10 +14,11 @@ from handlers.external_link_handler import ExternalLinkHandler
 from handlers.content_utils import canvas_file_name, record_file, upload_file, prune_orphaned_assets, FOLDER_FILES, parse_module_name, is_valid_name, verify_sync_map_course, load_sync_map, save_sync_map, set_sync_identity, rekey_all_sync_maps, get_sync_map_path
 from handlers.single_sync import build_handlers, find_or_create_module, arrange_modules, remove_stale_placements, sync_single_file
 from handlers.course_layout import load_layout, is_ordered, free_name, append_item, add_module, remove_module, remove_item, reconcile_orders
-from handlers.module_structure import fetch_module_structure, pull_published, write_published_synced
+from handlers.module_structure import content_object, fetch_module_structure, pull_published, write_published_synced
 from handlers.module_settings import ModuleRequirements
 from handlers import __version__, full_version
-from handlers.config import get_api_credentials, get_course_id, load_config, course_id_error, token_hint, missing_credentials_message, ensure_api_credentials, dead_token_path
+from handlers.config import get_api_credentials, get_course_id, load_config, course_id_error, missing_credentials_message, ensure_api_credentials
+from handlers.connection import connect_course, problem
 from handlers.drift_detector import check_all_drift, drift_report, forget_synced_file, forget_synced_dir
 from handlers.sync_policy import SyncPolicy, set_policy, get_policy, SOLO, TEAM
 from handlers.team import TeamSync, TeamModeError
@@ -218,22 +219,15 @@ def _canvas_content(course, kind, canvas_id, action, published=None):
     """Publish/unpublish (``edit``) or ``delete`` a page, assignment or quiz by id.
 
     For files outside modules, whose state lives on the object itself (#60).
-    A New Quiz is its assignment, so it goes through the assignments API.
     """
-    if kind == 'page':
-        obj, field = course.get_page(canvas_id), 'wiki_page'
-    elif kind in ('assignment', 'new_quiz'):
-        obj, field = course.get_assignment(canvas_id), 'assignment'
-    elif kind == 'classic_quiz':
-        obj, field = course.get_quiz(canvas_id), 'quiz'
-    elif kind == 'file' and action == 'delete':
-        obj, field = course.get_file(canvas_id), None
-    else:
+    fields = {'page': 'wiki_page', 'assignment': 'assignment', 'new_quiz': 'assignment', 'classic_quiz': 'quiz'}
+    if kind not in fields and (kind, action) != ('file', 'delete'):
         raise ValueError(f'cannot {action} a {kind or "file of unknown kind"} outside a module')
+    obj = content_object(course, kind, canvas_id)
     if action == 'delete':
         obj.delete()
     else:
-        obj.edit(**{field: {'published': bool(published)}})
+        obj.edit(**{fields[kind]: {'published': bool(published)}})
 
 
 def _relock_module(course, content_root: str, payload_json: str) -> dict:
@@ -475,10 +469,6 @@ def _run_board_action(content_root, workflow, identity, break_lock, verb, action
     return result
 
 
-def _problem(level, code, message, action=''):
-    return {'level': level, 'code': code, 'message': message, 'action': action}
-
-
 def _print_module_structure(content_root, api_url, api_token, course_id, with_drift):
     """Structure mode: what Canvas holds and how it lines up with local files.
 
@@ -486,61 +476,12 @@ def _print_module_structure(content_root, api_url, api_token, course_id, with_dr
     cannot be reached the document holds the local course and ``problems``
     says why, each with what to do about it.
     """
-    problems = []
-    course = None
-    if not course_id and not os.path.isfile(os.path.join(content_root, 'config.toml')):
-        problems.append(_problem('error', 'no_config',
-            'This folder has no config.toml, so the board does not know which Canvas course it belongs to.',
-            'Create config.toml with course_id and canvas_api_url. New Project in the sidebar sets one up.'))
-    elif not course_id and course_id_error(content_root):
-        problems.append(_problem('error', 'unknown_course',
-            course_id_error(content_root),
-            'Open config.toml and fix course_id or the [courses] table.'))
-    elif not course_id:
-        problems.append(_problem('error', 'no_course_id',
-            'No course_id in config.toml.',
-            'Open config.toml and set course_id to the number in the Canvas course URL (…/courses/12345).'))
-    if not problems and (not api_url or not api_token):
-        if not api_url:
-            problems.append(_problem('error', 'no_credentials',
-                'No canvas_api_url in config.toml, so Canvas cannot be reached.',
-                'Open config.toml and set canvas_api_url to your Canvas address.'))
-        else:
-            dead = dead_token_path(content_root)
-            problems.append(_problem('error', 'no_credentials',
-                (f'config.toml points to a Canvas token at {dead}, which is not on this computer, '
-                 if dead else 'No Canvas API token, ') + 'so Canvas cannot be reached.',
-                token_hint()))
-    if not problems:
-        try:
-            canvas = Canvas(api_url, api_token)
-            course = canvas.get_course(course_id, include=['total_students', 'term'])
-        except Exception as e:
-            text = str(e)
-            if 'Invalid access token' in text or '401' in text:
-                problems.append(_problem('error', 'bad_token',
-                    'Canvas refused the API token.',
-                    'Create a new token in Canvas (Account > Settings > New access token). ' + token_hint()))
-            elif 'Not Found' in text or '404' in text:
-                problems.append(_problem('error', 'course_not_found',
-                    f'Canvas has no course {course_id}, or this token cannot see it.',
-                    'Check course_id in config.toml.'))
-            else:
-                problems.append(_problem('error', 'connect_failed',
-                    f'Could not reach Canvas: {text[:200]}',
-                    'Check the network and canvas_api_url in config.toml, then Refresh.'))
-            course = None
-    if course is not None and not verify_sync_map_course(content_root, course_id, getattr(course, 'name', None)):
-        problems.append(_problem('error', 'wrong_course',
-            f'The sync map in this folder belongs to another course than {course_id}.',
-            'Check course_id in config.toml. To sync this folder to both courses, list them '
-            'in a [courses] table (e.g. live = 17671, training = 74) and each keeps its own sync map.'))
-        course = None
+    course, problems = connect_course(content_root, api_url, api_token, course_id)
 
     try:
         from handlers.course_layout import is_ordered
         if not is_ordered(content_root) and load_layout(content_root).modules:
-            problems.append(_problem('info', 'nn_prefix',
+            problems.append(problem('info', 'nn_prefix',
                 'This course orders modules with NN_ prefixes in file names.',
                 'Convert it to order files to rearrange the course by dragging. Nothing in Canvas changes.'))
     except Exception:
@@ -553,7 +494,7 @@ def _print_module_structure(content_root, api_url, api_token, course_id, with_dr
         try:
             structure['published_pulled'] = pull_published(structure, content_root)
         except Exception as e:
-            problems.append(_problem('warning', 'pull_published_failed',
+            problems.append(problem('warning', 'pull_published_failed',
                 f'Could not copy the published state from Canvas into the files: {e}', ''))
     print(json.dumps(structure, ensure_ascii=False))
     return 0

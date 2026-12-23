@@ -5,7 +5,7 @@ for example::
 
     [exam]
     access_code = true         # a random access code for each new sitting
-    link_page = false          # no download box: the teacher hands out the .seb file
+    computers = "loan"         # students write on the school's computers
 
     [seb]
     login_hosts = ["login.microsoftonline.com"]
@@ -21,11 +21,20 @@ from dataclasses import dataclass, field
 
 TIME_RE = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
 
+# What the students write on: their own computers, the school's, or some on each.
+COMPUTERS = ('own', 'loan', 'both')
+
 
 @dataclass(frozen=True)
 class Setting:
     usable: object      # value -> truthy if it can be used
     expected: str       # what it should be, for the message when it cannot
+
+
+def clock(value):
+    """``8:00`` as ``08:00``, or '' for what is not a time."""
+    m = TIME_RE.match(str(value or '').strip())
+    return f"{int(m.group(1)):02d}:{m.group(2)}" if m else ''
 
 
 def _text(value):
@@ -53,6 +62,11 @@ SETTINGS = {
         'link_page': Setting(lambda v: _yes_no(v) or _text(v),
                              'a page such as "Info/Exam.qmd", or false to hand out the .seb '
                              'file yourself'),
+        'computers': Setting(lambda v: v in COMPUTERS, '"own", "loan" or "both"'),
+        'contact': Setting(_text, 'a name such as "Anna Berg"'),
+        'contact_phone': Setting(_text, 'a phone number such as "070-174 06 05"'),
+        'examiner': Setting(_text, 'a name such as "Anna Berg"'),
+        'guide_templates': Setting(_text, 'a folder such as "../Exam templates"'),
         'ip_filter': Setting(_texts, 'addresses such as "193.10.1.0/24", or a list of them'),
         'calculator_type': Setting(_text, '"none", "basic" or "scientific"'),
         'file_prefix': Setting(_text, 'text such as "GM"'),
@@ -70,6 +84,11 @@ class ExamSettings:
     end: str = None
     access_code: bool = None        # None: not set, which counts as false
     link_page: object = True        # a page's path; True: the front page; False: no page
+    computers: str = 'both'         # what the guides say, unless the sitting says otherwise
+    contact: str = None             # whom the exam supervisor calls
+    contact_phone: str = None       # that person's number
+    examiner: str = None            # on the cover sheet
+    guide_templates: str = None     # the folder with the course's own guide texts
     ip_filter: object = None
     calculator_type: str = None
     file_prefix: str = None

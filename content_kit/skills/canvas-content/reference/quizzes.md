@@ -53,7 +53,7 @@ Written inside the opening fence: `:::: {.question name="..." points=2 type=...}
 | Attribute | Default | Notes |
 |---|---|---|
 | `name` | `Fråga 1`, `Fråga 2`, … | **Always set this.** It is how the sync matches a question to the one already in Canvas across re-syncs; the default is a Swedish placeholder |
-| `points` (or `points_possible`) | `1` | Points for this question |
+| `points` (or `points_possible`) | `1` | Points for this question, with a decimal point: `0.5`, not `0,5` |
 | `type` | `multiple_choice_question` | See the list below |
 
 Question names must be unique within a quiz - duplicates get treated as extras and

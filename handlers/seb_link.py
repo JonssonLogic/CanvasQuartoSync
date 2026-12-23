@@ -4,24 +4,31 @@ Students download the ``.seb`` file in an ordinary browser before SEB starts, so
 the link must be on a page they can reach then: not in the sitting's own module.
 ``cqs exam seb`` puts a box with the link on the course's front page, or on the
 page ``[exam] link_page`` in config.toml names, between two comment lines that
-name the sitting. ``cqs exam close`` takes the box out again, so no student
-starts SEB with a closed sitting's file. The sync publishes both changes: it
-uploads the file with the page, and deletes it from Canvas once nothing links it.
+name the sitting. ``cqs exam link --remove`` takes it out again, and so does
+``cqs exam close``, so no student starts SEB with a closed sitting's file. The sync
+publishes both changes: it uploads the file with the page, and deletes it from
+Canvas once nothing links it.
 
-With ``link_page = false`` no page gets a box: the teacher hands out the file (#79).
+The link is a choice of its own: a teacher can send the file instead, or hand it
+out on a USB stick (#79). ``cqs exam seb --no-link`` makes only the file, as the
+Exams panel does, and ``cqs exam link`` puts the box there afterwards. With
+``link_page = false`` no page can get one.
 """
 
 import os
 
 from handlers.content_utils import read_lines, write_lines
 
+# A link the teacher puts on a page of their own.
+LINK_TEXT = {'swedish': 'Ladda ned SEB-filen', 'english': 'Download the SEB file'}
+
 TEXT = {
     'swedish': ("## {name} i Safe Exam Browser",
-                "[Ladda ned tentafilen]({link}) och öppna den. Då startar Safe Exam Browser "
-                "med tentan."),
+                "[Ladda ned SEB-filen]({link}) och lägg den på skrivbordet. Öppna den först när "
+                "du är på plats vid tentan: då startar Safe Exam Browser och låser datorn."),
     'english': ("## {name} in Safe Exam Browser",
-                "[Download the exam file]({link}) and open it. Safe Exam Browser then starts "
-                "with the exam."),
+                "[Download the SEB file]({link}) and put it on your desktop. Do not open it until "
+                "you are in the exam room: it starts Safe Exam Browser, which locks the computer."),
 }
 
 
@@ -128,6 +135,14 @@ def synced_pages(root, layout):
     """The course-relative paths of every .qmd and .md file the sync includes."""
     included = [p for m in layout.modules for p in m.item_paths()] + list(layout.root_items)
     return [rel for rel in included if rel.lower().endswith(('.qmd', '.md'))]
+
+
+def pages_linking(root, layout, seb_path):
+    """The course-relative paths of synced pages that link the ``.seb`` file at
+    ``seb_path``: with the box, or with a link the teacher wrote."""
+    from handlers.exam_sitting import linked_files, same_path
+    return [rel for rel in synced_pages(root, layout)
+            if same_path(seb_path) in dict(linked_files(os.path.join(root, rel)))]
 
 
 def link_page(root, layout, wanted):

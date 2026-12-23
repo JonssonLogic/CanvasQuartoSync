@@ -116,6 +116,12 @@
         "icon": "$(list-tree)"
       },
       {
+        "command": "cqs.openExams",
+        "title": "Open Exams",
+        "category": "Canvas Quarto Sync",
+        "icon": "$(mortar-board)"
+      },
+      {
         "command": "cqs.openCalendar",
         "title": "Open Calendar",
         "category": "Canvas Quarto Sync",

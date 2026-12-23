@@ -736,3 +736,58 @@ def test_entry_without_a_fingerprint_leaves_it_to_the_timestamps(tmp_path):
                       FakeItem("Welcome", content_id=4242))
 
     assert row["local_changed"] is None
+
+
+# --- Sequential order and completion requirements (#69) ----------------------
+
+def _locked_module(tmp_path):
+    _qmd(tmp_path, "Exam/start.qmd", "Start")
+    (tmp_path / "Exam" / "quiz.qmd").write_text(
+        '---\ntitle: "Quiz"\ncanvas:\n  type: new_quiz\n  completion_requirement: must_submit\n---\n',
+        encoding="utf-8")
+    (tmp_path / "Exam" / "_module.yml").write_text(
+        "require_sequential_progress: true\ncompletion_requirements:\n  notes.pdf: must_view\n",
+        encoding="utf-8")
+    (tmp_path / "Exam" / "notes.pdf").write_bytes(b"%PDF")
+    (tmp_path / "Exam" / "_order.yml").write_text("- start.qmd\n- quiz.qmd\n- notes.pdf\n", encoding="utf-8")
+    (tmp_path / "_modules.yml").write_text("- Exam\n", encoding="utf-8")
+
+
+def test_a_module_not_in_canvas_shows_what_its_files_declare(tmp_path):
+    _locked_module(tmp_path)
+    for course in (None, FakeCourse()):
+        module = fetch_module_structure(course, str(tmp_path))["modules"][0]
+        assert module["sequential"] is True and module["exam"] is False
+        assert [i["requirement"] for i in module["items"]] == ["", "Must submit", "Must view"]
+
+
+def test_in_canvas_it_shows_what_students_meet(tmp_path):
+    """Set by hand in Canvas, or taken away there: the files do not say so."""
+    _locked_module(tmp_path)
+    start, quiz = FakeItem("Start"), FakeItem("Quiz", type="Assignment", id=2, content_id=5)
+    start.completion_requirement = {"type": "min_score", "min_score": 8.0, "completed": False}
+    module = FakeModule("Exam", items=[start, quiz])
+    out = fetch_module_structure(FakeCourse([module]), str(tmp_path))["modules"][0]
+    assert out["sequential"] is False
+    assert [i["requirement"] for i in out["items"]] == ["Must score at least 8", "", "Must view"]
+    module.require_sequential_progress = True
+    assert fetch_module_structure(FakeCourse([module]), str(tmp_path))["modules"][0]["sequential"] is True
+
+
+def test_which_modules_are_exams(tmp_path):
+    """The Course Board's delete leaves an exam's pages and quiz in Canvas, so it points to Delete exam."""
+    _locked_module(tmp_path)
+    with open(tmp_path / "Exam" / "_module.yml", "a", encoding="utf-8") as f:
+        f.write("exam:\n  quit_token: k7f3q9xa\n")
+    for course in (None, FakeCourse()):
+        assert [m["exam"] for m in fetch_module_structure(course, str(tmp_path))["modules"]] == [True]
+    course = FakeCourse([FakeModule("Exam", items=[]), FakeModule("Only in Canvas", id=2, items=[])])
+    assert [(m["name"], m["exam"]) for m in fetch_module_structure(course, str(tmp_path))["modules"]] == [
+        ("Exam", True), ("Only in Canvas", False)]
+
+
+def test_a_file_outside_modules_has_no_requirement(tmp_path):
+    (tmp_path / "_modules.yml").write_text("- Start.qmd\n", encoding="utf-8")
+    (tmp_path / "Start.qmd").write_text(
+        '---\ntitle: "S"\ncanvas:\n  type: page\n  completion_requirement: must_view\n---\n', encoding="utf-8")
+    assert fetch_module_structure(None, str(tmp_path))["root_rows"][0]["requirement"] == ""

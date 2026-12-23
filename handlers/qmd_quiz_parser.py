@@ -5,6 +5,7 @@ Parses quiz metadata and question data from a Quarto Markdown file
 using fenced div syntax (:::: question blocks).
 """
 
+import math
 import re
 import yaml
 import textwrap
@@ -36,6 +37,21 @@ def parse_qmd_quiz(content):
             questions.append(q)
     
     return canvas_meta, questions
+
+
+def question_points(question):
+    """
+    The points of a question, as the sync sends them: 1 for one that does not say.
+    Raises ValueError for something that is not a number, such as 0,5 with a comma.
+    """
+    points = question.get('points_possible', 1)
+    try:
+        number = float(points)
+        if math.isfinite(number):
+            return number
+    except (TypeError, ValueError):
+        pass
+    raise ValueError(f"points should be a number such as 2 or 0.5, got '{points}'")
 
 
 def _extract_frontmatter(content):

@@ -14,6 +14,9 @@
   - [Order files](#order-files-_modulesyml-_orderyml)
   - [Module settings and completion requirements](#module-settings-and-completion-requirements-_moduleyml)
   - [Exam sittings under Safe Exam Browser](#exam-sittings-under-safe-exam-browser-exam-in-_moduleyml)
+    - [The papers to hand out](#the-papers-to-hand-out)
+    - [What you choose once for the course](#what-you-choose-once-for-the-course)
+    - [What SEB cannot do with Canvas](#what-seb-cannot-do-with-canvas)
   - [NN_ prefixes (older courses)](#nn_-prefixes-older-courses)
   - [Converting an NN_ course](#converting-an-nn_-course)
 - [3. Content Types & Metadata](#3-content-types--metadata)
@@ -428,8 +431,23 @@ require_sequential_progress: true
 exam:
   kind: exam              # exam | re-exam | dry-run
   quit_token: k7f3q9xa    # random; makes this sitting's quit URL
+  quit_password: kolv42   # random; closes SEB in an emergency. "" for none
   seb_file: GM-Tentamen-2027-01-15.seb
   also_allow: []          # more pages SEB may open, e.g. a formula sheet
+  computers: both         # own | loan | both: what the students write on
+  credits: 4 hp           # for an exam on a part of the course. Empty: the course's credits
+  room: E2 401            # for the cover sheet, as the next three
+  students: 14
+  extended_time: No student has extended writing time.
+  pass_points: 32
+  class: ME1              # for your school's own form for the cover sheet, as the next three
+  pages: 12
+  grade_4: 40
+  grade_5: 48
+  # Leave these empty to use the ones in config.toml:
+  examiner: Anna Berg
+  contact: Anna Berg
+  contact_phone: "070-174 06 05"
   state: open             # open | closed
 ```
 
@@ -442,83 +460,257 @@ exam:
     names the same URL, and SEB closes when a student follows it. No page needs to exist
     there. Each sitting has its own token, so a receipt page left over from an earlier
     sitting, or the dry run's, cannot close a later sitting's SEB.
+*   **`quit_password`** is for the exam supervisor, who can close SEB with it before the exam
+    is submitted, for example when a student falls ill. It is short because it is typed on a
+    student's computer. The `.seb` file holds its hash, and a student who knows how can work
+    a short password out from that. It gives them nothing that the computer's power button
+    does not: either way SEB is gone from the screen, and a quiz opened outside SEB shows in
+    the attempt's log. If you want a longer one, write it here and make the `.seb` file again.
+    A script can give it instead: `cqs exam seb --password-stdin` reads it from the first line
+    of its input, and `--no-password` makes a file without one. Both write it here too, so
+    that the supervisor's guide has the same password as the file.
 *   `cqs check` checks every sitting: sequential order is on, the start page comes first, the
     quiz declares `must_submit` and comes before the receipt page, the quiz has
     `allowed_attempts: 1`, a `time_limit`, `unlock_at` and `lock_at`, `seb:quit` appears on
     the receipt page and nowhere else, and, once the quiz is synced, the `.seb` file exists
-    and lets this quiz through. It also warns about a link to a closed sitting's `.seb`.
+    and fits the sitting: its quiz, its quit password, and the login hosts in `config.toml`.
+    It also checks the texts of the [papers to hand out](#the-papers-to-hand-out), and warns
+    about a link to a closed sitting's `.seb`.
 
-**From new sitting to closed sitting.** Sittings need order files (`_modules.yml`).
+**From new sitting to closed sitting.** Sittings need order files (`_modules.yml`). Every
+step below can be done in VS Code, in the [Exams panel](#the-exams-panel-vs-code), or in the
+terminal. `cqs exam status` shows where each sitting is and what to do next; it only reads.
 
 1.  **`cqs exam new "Tentamen" --date 2027-01-15`** writes the folder `Tentamen 2027-01-15/`
-    with the start page, the quiz and the receipt page, an `_order.yml` and the
-    `_module.yml` above, and lists the folder last in `_modules.yml`. Local only. The quiz
-    gets its dates, writing time (`time_limit`, in seconds), one attempt, restricted
-    results and `must_submit`, but no questions. The receipt page gets a random control
+    with the start page, the quiz, the receipt page, an `_order.yml`, the `_module.yml` above
+    and [three papers to hand out](#the-papers-to-hand-out), and lists the folder last in
+    `_modules.yml`. Local only. The quiz gets its dates, writing time (`time_limit`, in
+    seconds), one attempt, restricted results and `must_submit`, but no questions. The
+    receipt page gets a random control
     word for the exam supervisor's list: students raise their hand and show it, and the
     supervisor ticks them off as done. The quiz's `instructions` tell students how to
     reach the receipt page once they have submitted: SEB's home button, drawn as **|◀** at
     the top left, takes them back to the start page, which links it. The start page also
     warns that the button under an access code says *Submit* (*Lämna in*) but only opens
-    the quiz. `--start`/`--end` set
-    the times; `--kind re-exam` or `dry-run` (worth 0 points); `--from "Tentamen"` copies an
-    earlier sitting's quiz settings, and `--with-questions` its questions too.
+    the quiz.
+    `--start`/`--end` set the times, and `--time-limit 240` a writing time, in minutes,
+    shorter than the time between them; `--computers own` or `loan` says that the students
+    write on their own computers, or on borrowed ones; `--kind re-exam` or `dry-run` (worth 0
+    points); `--from "Tentamen"` copies an earlier sitting's quiz settings and its own texts
+    for the papers, and `--with-questions` its questions too. A real exam made from a dry run
+    does not get its 0 points.
     **An access code is optional.** `--access-code` gives the quiz a random code of two
     engineering words and a number, such as `kugghjul-moment-538` (`gear-torque-538` in a
-    course in English). It is printed next to the control word. Or set `access_code = true`
-    in `config.toml` (below) to give every new sitting one. The supervisor writes it on the
-    board when the exam starts, so a student who is not in the room cannot open the quiz.
-    Students type it exactly as it is written, in lower case and with the hyphens. A re-exam
-    made with `--from` never gets the exam's code, which students know: if the exam had one,
-    the re-exam gets a new one (`--no-access-code`: none).
-2.  **Write the questions**, then `cqs check`.
-3.  **Sync.** The module, pages and quiz are created unpublished: students see nothing.
-4.  **`cqs exam seb`** writes the `.seb` file into the sitting folder. It reads the pages'
-    addresses and the New Quizzes host from Canvas, follows Canvas's login, asks for the
-    quit password, and prints the URL filter with a self-test.
-    **You choose how students get the file.** They need it before SEB starts, in an
-    ordinary browser, so a link to it must be outside the sitting. Unless you say
-    otherwise, the command puts a box with the download link at the top of the course's
-    **front page** (`canvas.front_page: true`). With `link_page` in `config.toml` (below)
-    it goes on another page instead, or on none if you hand out the file yourself. Two
-    comment lines mark the box, so running the command again changes nothing and
-    `cqs exam close` can take it out. If the page is a study guide, the box is on the page
-    in Canvas but not in the PDF. **Sync again**: it uploads the file with the page.
-    Only the password's hash is in the file, so it can be committed, but students can read
-    it: use a long password, such as five random words. Once students have their copies,
-    leave the file as it is; changing it takes `--force`, and a sync.
-5.  **Exam day: `cqs exam open`** publishes the module and its three items, and writes
-    `published: true` into the files. It refuses while students cannot download the
-    `.seb` file: when it is missing, linked from no synced page (unless you hand it out
-    yourself, `link_page = false`), or linked but not uploaded as it is now (sync first).
-    `--force` opens anyway. Set *Detect multiple sessions* in the quiz's settings in Canvas
-    by hand: the sync cannot. The command ends with what the supervisor needs, the access
-    code (if there is one) and the control word. Leave the code on the board during the
-    whole exam: a student who has to start SEB again may be asked for it again.
-6.  **Afterwards: `cqs exam close`**, once the quiz's `lock_at` has passed. In Canvas it
+    course in English). Or set `access_code = true` in `config.toml` (below) to give every
+    new sitting one. The supervisor writes it on the board when the exam starts and erases it
+    when everyone is in, so a student who is not in the room cannot open the quiz. Students
+    type it exactly as it is written, in lower case and with the hyphens. A re-exam made with
+    `--from` never gets the exam's code, which students know: if the exam had one, the
+    re-exam gets a new one (`--no-access-code`: none).
+2.  **Write the questions, and what they add up to,** such as `points: 40` under `canvas:` in
+    the quiz file. Then `cqs check`. Canvas shows that number as the exam's total, and does not
+    add up the questions itself. `cqs check` and the exam's card in the Exams panel warn when a
+    real exam has no `points` line, or when its questions add up to something else. They only say
+    so: the sync sends the number as you wrote it, and never changes it. A dry run is worth 0, and
+    gets no such warning.
+3.  **Sync.** The module, pages and quiz are created unpublished: students see nothing. You
+    can sync before the questions are written, which gives you the `.seb` file early (next
+    step), and again when they are.
+4.  **`cqs exam seb`** writes the `.seb` file into the sitting folder, and puts a link to it on
+    the course's front page (next step). `--no-link` writes only the file. In the Exams panel
+    the file is made for you, right after the first sync, and the link is a choice of its own.
+    The file holds the addresses of the pages and the quiz, not the questions or the times, so
+    you can change those afterwards. The command reads the addresses from Canvas, follows
+    Canvas's login, and prints the URL filter with a self-test. If something the file holds has
+    changed since, `cqs exam status` and the card in the panel say so: a page with a new title
+    (Canvas makes a page's address from its title), a new `also_allow`, `login_hosts` or
+    `quit_password`. The command then needs `--force`. **Every student needs the new file**, so
+    do it before you hand it out.
+5.  **Hand out the `.seb` file and the papers.** You choose how students get the file: attached
+    to a message, on a USB stick, on the exam room's computers, or with a link in Canvas.
+    The link is a box at the top of the course's **front page** (`canvas.front_page: true`), or
+    of the page `link_page` in `config.toml` (below) names. In the Exams panel, *Add download
+    link* puts it there. In a terminal `cqs exam seb` does, together with the file, and
+    **`cqs exam link`** does only that. **Then sync**: the file is uploaded with the page.
+    Students download it in an ordinary browser, before SEB starts, so the link must be outside
+    the sitting. Two comment lines mark the box, so running a command again changes nothing,
+    and `cqs exam link --remove` and `cqs exam close` can take it out. If the page is a study
+    guide, the box is on the page in Canvas but not in the PDF.
+6.  **Exam day: `cqs exam open`** publishes the module and its three items, and writes
+    `published: true` into the files. It refuses when the `.seb` file is missing or no longer
+    fits the sitting, and when a page links it but Canvas does not have it as it is now (sync
+    first). `--force` opens anyway. Set *Detect multiple sessions* in the quiz's settings in
+    Canvas by hand: the sync cannot. The command ends with what the supervisor needs, which is
+    also in their guide: the access code (if there is one), the control word and the quit
+    password. If Canvas asks a student for the access code again after a restart, the
+    supervisor types it for them.
+7.  **Afterwards: `cqs exam close`**, once the quiz's `lock_at` has passed. In Canvas it
     deletes the module and the two pages; the quiz stays, outside any module, with every
     attempt, log and grade. Locally, `_modules.yml` lists the quiz alone
     (`- Tentamen 2027-01-15/tentaquiz.qmd`), so it stays synced, and the download box comes
     off its page. A link to the file you wrote by hand is pointed out for you to remove.
     **Then sync**, so Canvas no longer shows the link; the sync then deletes the uploaded
-    file. The folder stays as the record of the sitting. `--dry-run` shows all of this
-    first, and the command asks before deleting.
+    file. If you handed the file out another way, take it away from there. The folder stays as
+    the record of the sitting. `--dry-run` shows all of this first, and the command asks
+    before deleting.
     **Then check every attempt's log** (the quiz's *Moderate* page, *View log*) before
     releasing the results through its `result_view` and a sync. See below: the log is how
     an attempt made outside SEB is found. If Canvas asks students for the access code when
     they open their results, `access_code: ""` and a sync take it away.
-7.  **Re-exam:** step 1 with `--from`. Remove the link to the old `.seb`; `cqs check` points
-    it out.
+8.  **Re-exam:** step 1 with `--from`. If you wrote a link to the old `.seb` yourself, remove
+    it; `cqs check` points it out.
+9.  **An exam that is not to be kept**, such as a dry run: *Delete exam* on its card in the
+    Exams panel takes all of it away at once. In Canvas that is the module, its pages, the
+    quiz, and the `.seb` file if it is there. On your computer the folder goes to the Recycle
+    Bin, `_modules.yml` no longer lists the exam, and the download box comes off its page,
+    which is then synced. You see everything that will go before it asks you. An exam that
+    students have submitted is not deleted, since their attempts and grades would go with the
+    quiz: close it instead. For a dry run with submissions it asks once more.
+    In a terminal, **`cqs exam delete "Dry run 2027-01-08"`** does the same, but leaves the
+    folder for you to delete.
 
-With a name left out, `seb`, `open` and `close` act on the one open sitting.
+With a name left out, the commands act on the one open sitting. `cqs exam delete` always needs
+the whole name.
 
-**The course's own choices** are set once in its `config.toml`, and hold for every sitting.
-Leave out the ones you don't need:
+#### The papers to hand out
+
+Every sitting folder has three PDFs, to send or print:
+
+| In a Swedish course | In English | What it is |
+|---|---|---|
+| `Studentguide Tentamen 2027-01-15.pdf` | `Student guide …` | For the students: step by step, from installing SEB at home to showing the control word and leaving |
+| `Tentavaktsguide Tentamen 2027-01-15.pdf` | `Supervisor guide …` | For the exam supervisor: the codes, what to do before, during and after the exam, and what to do when something goes wrong |
+| `Försättsblad Tentamen 2027-01-15.pdf` | `Cover sheet …` | The exam's cover sheet, on one page: the facts, such as the hours, the room and the permitted aids, and how the exam works in SEB in seven steps. It has no codes |
+
+*   **They hold the sitting's own details,** such as its times and the name of the `.seb` file.
+    Change one, and the PDF is out of date. The Exams panel makes it again when you save the
+    file; in a terminal, `cqs exam guides` does. `cqs exam status` says when it is needed.
+*   **What only you know is a dotted line,** to fill in by hand, until you write it in the
+    exam's settings: the room, the number of students, who has extended writing time, the
+    points to pass, the examiner, and whom the supervisor calls, with the phone number. The card
+    in the Exams panel says which are empty, and *Edit settings* on it is a form for them. In a
+    terminal, use `cqs exam settings "Tentamen" --room "E2 401"`. Both write under `exam:` in the
+    sitting's `_module.yml`, where you can also write them yourself. If the examiner and the
+    contact person are the same for every exam, write them once for the course instead (below).
+*   **The credits are the whole course's,** `credits` in `config.toml`, until you write others in
+    the exam's settings. Do that for an exam on a part of the course: `4 hp`, or only `4`, which
+    gets the same unit as the course's.
+*   **The rest of the cover sheet comes from the quiz:** the day and the hours, how many
+    questions there are, the total points, and the permitted aids, which are the quiz's
+    calculator and the pages in `also_allow`. The total is the points of all the questions added
+    up. `points` in the quiz file is the total in Canvas's gradebook: `cqs check` warns when the
+    two differ in a real exam.
+*   **`computers` decides what they describe.** Students with their own computers install SEB
+    at home, and bring the `.seb` file with them. Borrowed computers have SEB, and get the file
+    in the exam room.
+*   **The supervisor's guide never goes to Canvas.** It has the exam's codes, so the sync
+    refuses to upload it, whatever the file is called.
+
+**You can change the texts.** They are ordinary Quarto files, and the first of these that
+exists is used:
+
+1.  **The sitting's own text.** *Edit text* on the sitting's card puts a copy of the text in
+    the sitting folder and opens it: `_studentguide.qmd`, `_tentavaktsguide.qmd` or
+    `_forsattsblad.qmd` (in English `_student_guide.qmd`, `_supervisor_guide.qmd` and
+    `_cover_sheet.qmd`). In a terminal, `cqs exam guides --edit student` (or `supervisor`, or
+    `cover`) makes the copy.
+2.  **A template, for what holds at your school.** *Use as template*, or
+    `cqs exam guides --template student`, moves the sitting's text to the course's folder
+    `_exam_templates/`. Every sitting without a text of its own uses it then, this one too.
+    Several courses can share a template: put the folder outside them, and name it as
+    `guide_templates` in each one's `config.toml` (below).
+3.  **The text that comes with the tool.**
+
+To go back a step, delete the file.
+
+A text says where the sitting's details go, as in `{{< meta exam.start >}}` for the time the
+exam starts. A comment at the top of the file lists all of them:
+
+| After `exam.` | What it is |
+|---|---|
+| `name`, `course`, `date`, `start`, `end`, `minutes` | The exam and the course, the day, the hours, and the writing time |
+| `kind`, `full_course` | *Exam*, *Re-exam* or *Dry run*, and the course with its code and the exam's credits |
+| `credits` | The credits alone, such as *4 hp*: those in the exam's settings, or else the course's |
+| `questions`, `points`, `aids` | Such as *40 multiple-choice questions*, *40* (the points of all of them together) and *The calculator in Canvas* |
+| `room`, `students`, `extended_time`, `pass_points` | What you write in the exam's settings |
+| `class`, `pages`, `grade_4`, `grade_5` | The same, for a form that asks for the class, the number of pages and the points for grades 4 and 5 |
+| `contact`, `contact_phone`, `examiner` | Whom the supervisor calls, that person's phone number, and the examiner, from the exam's settings, or the course's (below) |
+| `seb_file`, `link_page` | The name of the `.seb` file, and where in Canvas the link to it is |
+| `start_page`, `receipt_page` | The titles of the two pages |
+| `access_code`, `control_word`, `quit_password` | The codes. Only for the supervisor's guide: in the others they are an error |
+
+What holds for some sittings only goes in a block with a condition:
+
+```markdown
+::: {.content-visible when-meta="exam.loan_computer"}
+Collect your computer at the front of the room.
+:::
+```
+
+In a sentence, write `[text]{.content-visible when-meta="exam.linked"}`. `unless-meta` is for
+when the condition does not hold. Keep the spaces outside the brackets: Quarto drops one that
+is just inside. The conditions are `own_computer` and `loan_computer` (with
+`computers: both`, both hold), `has_access_code`, `linked` (a page in Canvas links the `.seb`
+file), `dry_run` and `pass_fail` (the exam has points to pass, but none for grades 4 and 5). An
+image goes in the same folder as the text.
+
+On the cover sheet, a row of the table is its heading on one line and its text on the next,
+after a colon. A quote is the frame at the bottom, and a quote inside it the small print:
+
+```markdown
+Seating
+:   Any seat in the room.
+
+> **If the network is down**
+>
+> 1. Call the teacher.
+>
+> > The number is in the table above.
+```
+
+##### A cover sheet in Word, on your school's own form
+
+If your school has a form of its own for the cover sheet, as a Word file, the tool can fill it
+in for every exam. You get it together with the three PDFs. Set it up once for the course:
+
+1.  **Put a copy of the form in the course's folder `_exam_templates/`,** as
+    `_forsattsblad.docx` (in an English course `_cover_sheet.docx`). An older `.doc` file has to
+    be saved as `.docx` in Word first.
+2.  **Open it in Word and write `{{exam.date}}` where the day goes,** `{{exam.room}}` where the
+    room goes, and so on. The names are the ones in the table above, except the codes. What is
+    filled in gets the same font, size and colour as the text you wrote there. If you use
+    `class`, `pages`, `grade_4` or `grade_5`, *Edit settings* has a field for it.
+
+Every sitting then gets a copy with its own details, such as
+`Försättsblad Tentamen 2027-01-15.docx`. The rest of the form stays as it is.
+
+*   **An exam that is only pass or fail** has points to pass, but none for grades 4 and 5. Write
+    the words about a grade in the braces with its points, `{{Grade 4: exam.grade_4 points}}`,
+    and that exam's copy leaves all of it out. Without words in the braces there is a dash.
+*   **You can change the copy by hand,** for example to add something that the tool does not
+    know. From then on the tool does not write over it, even when the exam changes. The card
+    says so if the exam has changed since, and *Fill in again* makes a new copy, without your
+    changes. In a terminal, `cqs exam guides --view word --force` does the same.
+*   **You can change the form too:** *Edit form* on the card opens it. A sitting's copy follows
+    the next time you open it from the card, unless you have changed that copy by hand.
+*   **Several courses can share a form,** in the folder that `guide_templates` names (below).
+
+#### What you choose once for the course
+
+*Defaults for new exams* in the [Exams panel](#the-exams-panel-vs-code) is a form for these.
+In a terminal, `cqs exam defaults` shows them, and `cqs exam defaults --start 08:00` changes
+one. They are kept in the course's `config.toml`, where you can also write them yourself. Leave
+out the ones you don't need:
 
 ```toml
 [exam]
 access_code = true                       # a random access code for each new sitting; default: none
-link_page = false                        # how students get the .seb file, see below
+computers = "loan"                       # what the students write on: "own", "loan" or "both" (default)
+contact = "Anna Berg"                    # whom the exam supervisor calls; it is in their guide
+contact_phone = "070-174 06 05"          # that person's phone number
+examiner = "Anna Berg"                   # on the cover sheet
+link_page = "Kursinformation/tentamen.qmd"   # where the link to the .seb file goes, see below
+guide_templates = "../Exam templates"    # the folder with your own texts and Word form; default: _exam_templates
 start = "08:00"                          # when the quiz opens and closes
 end = "12:00"
 ip_filter = ["193.10.1.0/24"]            # the exam room's networks
@@ -529,19 +721,40 @@ file_prefix = "GM"                       # .seb file names; default: course_code
 login_hosts = ["adfs.ju.se", "login.microsoftonline.com"]   # the institution's sign-in
 ```
 
-| `link_page` | How students get the `.seb` file |
+**Use the form, or the command, if the course is in Canvas already.** After an edit by hand,
+the next sync may send every page and quiz again, since they can depend on `config.toml`.
+Nothing in the form is on a page, so what is in sync stays in sync. `login_hosts` is not in the
+form.
+
+| `link_page` | Where the link to the `.seb` file goes |
 |---|---|
-| not set | A box with the download link at the top of the course's front page |
-| `"Kursinformation/tentamen.qmd"` | The same box on that page (the path from the course folder) |
-| `false` | No box. You hand out the file yourself: in a message, on a USB stick, on the exam room's computers, or with a link you write on a page of your own |
+| not set | On the course's front page |
+| `"Kursinformation/tentamen.qmd"` | On that page (the path from the course folder) |
+| `false` | Nowhere: `cqs exam seb` writes only the file, `cqs exam link` refuses, and the Exams panel does not offer it |
 
-`cqs exam seb` reads `link_page` and `login_hosts` each time you run it. If you change
-`link_page`, run it again: it moves the box, or takes it out.
+If you change `link_page`, run `cqs exam link` again: it moves the box.
 
-The other settings are used by `cqs exam new` only. An option on the command wins, then the
-sitting copied with `--from`, then `config.toml`. To change a sitting that exists, edit its
-quiz file and sync. That goes for the access code too: write a code of your own there, or
-`access_code: ""` for none. If you only delete the line, Canvas keeps the code.
+**One exam can have another `examiner` or `contact` than the rest.** Write it in *Edit
+settings* on that exam's card, or under `exam:` in its `_module.yml`, and it counts there,
+whatever `config.toml` says. Another contact person needs a `contact_phone` there too: the
+course's number is never put beside another name. A sitting made with `--from` takes over what
+the earlier one has.
+
+**Your school's logo** goes at the top of the cover sheet when `[branding]` names it, the
+section where `css` is:
+
+```toml
+[branding]
+logo = "files/logo.svg"                  # .svg, .png or .jpg; the path from the course folder
+logo_text = "School of Engineering"      # a line under it
+```
+
+`access_code`, `computers`, `start`, `end`, `ip_filter`, `calculator_type` and `file_prefix`
+are used for new sittings only. An option on `cqs exam new` wins, then the sitting copied with
+`--from`, then `config.toml`. To change a sitting that exists, use *Edit settings* for its hours,
+its writing time and `computers`. The rest is in its quiz file, the access code too: write a
+code of your own there, or `access_code: ""` for none. If you only delete the line, Canvas keeps
+the code. Sync the sitting after a change in the quiz file, also when *Edit settings* made it.
 
 `cqs check` reports a setting that is misspelled, has a value that cannot be used, or stands
 in the wrong section. (In a `.toml` file a line belongs to the nearest `[section]` above it.)
@@ -557,7 +770,9 @@ sign-in host must be in `login_hosts`. To find it, open the course in a private 
 window and watch the address bar until the password is asked for; then try a login in
 SEB before the exam. SEB's "Page blocked" message shows the blocked address.
 
-**What SEB cannot do with Canvas.** Canvas never checks that the quiz is taken in SEB.
+#### What SEB cannot do with Canvas
+
+Canvas never checks that the quiz is taken in SEB.
 On exam day the module is published, sequential order locks only the receipt page, and a
 student in the exam room (inside the IP filter) can open the quiz in an ordinary browser
 and take it there. Canvas does not check SEB's Config Key or Browser Exam Key either, so a
@@ -579,6 +794,9 @@ The setup makes such an attempt **visible** instead:
     browser shows the Windows taskbar and Start button.
 *   **The exit check.** The receipt page opens after submitting in any browser, so the
     supervisor also checks that SEB's taskbar is on the screen that shows it.
+
+The supervisor's guide says what SEB looks like on the screen and what to check when a student
+is done, and asks them to note the time when a student restarts the computer or logs in again.
 
 ### `NN_` prefixes (older courses)
 
@@ -1221,7 +1439,7 @@ Settings shared by both formats and both engines (specified in `canvas` frontmat
 | `description_file` | String | Path to `.qmd` description (Classic only) |
 | `show_correct_answers` | Boolean | Classic only |
 | `quiz_type` | String | Classic only: `practice_quiz`, `assignment`, `graded_survey`, `survey` |
-| `points` | Float | New Quizzes only: total points possible |
+| `points` | Float | New Quizzes only: the total in the gradebook. Canvas does not add up the questions, so write what they are worth together |
 | `instructions` | String | New Quizzes only: text shown to students before the quiz starts |
 | `grading_type` | String | New Quizzes only: `points` (default), `percentage`, `pass_fail`, `letter_grade`, `gpa_scale`, `not_graded` |
 | `shuffle_questions` | Boolean | New Quizzes only |
@@ -1375,7 +1593,7 @@ To keep your course clean and fast, the system uses a specialized strategy for a
 *   **Reserved Folders**: All assets from your `.qmd` files are uploaded to `synced-images` and `synced-files`. 
 *   **Smart Render & Upload**: The system records a **fingerprint of the content** it published, and compares it on the next sync.
     *   If a `.qmd` or `.json` file hasn't changed, it **skips Quarto rendering** and the Canvas `edit()` call.
-    *   The fingerprint covers the images and included files a page uses, and the course-wide `_quarto.yml`, `branding.css` and `config.toml`. Replacing an image re-publishes the pages that show it; changing `branding.css` re-publishes everything.
+    *   The fingerprint covers the images and included files a page uses, and the course-wide `_quarto.yml`, `branding.css` and `config.toml`. Replacing an image re-publishes the pages that show it; changing `branding.css` re-publishes everything. Settings in `config.toml` that are only on the [papers for an exam](#the-papers-to-hand-out), such as `contact` and `logo`, do not count.
     *   If an asset (image/PDF) hasn't changed, it **skips the upload**.
     *   Saving a file without changing it, or a `git pull`, does not count as a change. Line endings do not either, so a Windows and a Mac checkout agree.
     *   This makes subsequent syncs for large courses faster.
@@ -1395,7 +1613,7 @@ Pick whichever fits how you work. They run the same tool and give the same resul
 
 | | How | What the course folder needs |
 |:--|:--|:--|
-| **VS Code** (recommended) | The CanvasQuartoSync extension: sidebar, Course Board, Grade Rollup | Nothing |
+| **VS Code** (recommended) | The CanvasQuartoSync extension: sidebar, Course Board, Exams, Grade Rollup | Nothing |
 | **Double-click** (Windows) | `.bat` files in the course folder | `check_content.bat`, `update_kit.bat`, optionally `run_sync_here.bat` |
 | **Terminal** (any OS) | The `cqs` command | Nothing |
 
@@ -1413,8 +1631,16 @@ Canvas holds:
     file's folder and the links to it. Nothing reaches Canvas until you sync.
 *   **Sync** one item, a whole module (*Sync all*), or a module Canvas does not have yet
     (*Create in Canvas*).
+*   **A lock** on a module means that students take its items in order. Under an item stands
+    what it requires of the student, such as *Must submit*. Both show what Canvas has, or
+    what the files say when Canvas cannot be reached.
 *   **Import**, **publish**, **delete**, **+ New** items and modules, **Check Canvas**
     for edits made there, and **Config** to open `config.toml`.
+*   **Delete** first says what will go. A module is deleted in Canvas and on your computer, but
+    its pages, assignments and quizzes stay in Canvas, outside any module. The same goes for an
+    item in a module. Only an item outside modules is deleted in Canvas itself, with all that
+    students have submitted to it. For an exam, use *Delete exam* in the
+    [Exams panel](#the-exams-panel-vs-code), which takes its pages and its quiz too.
 *   Files in a module folder that the sync skips are listed under the module with
     **+ Add**, and folders with content that are not in the course with **Add to course**.
 
@@ -1422,6 +1648,61 @@ It opens even when Canvas cannot be reached: with no `config.toml`, no `course_i
 token or no network it shows the local course and a banner saying what is wrong, with
 **Open config.toml** and **Retry**. An `NN_` course gets a banner offering
 **Preview conversion**.
+
+### The Exams panel (VS Code)
+
+**Exams** in the sidebar lists the course's
+[exam sittings](#exam-sittings-under-safe-exam-browser-exam-in-_moduleyml), closed ones too.
+Each card shows how far the sitting has come and says what to do next:
+
+| State | What it means |
+|---|---|
+| **Draft** | The folder is on your computer, and nothing is in Canvas |
+| **Synced** | In Canvas, unpublished: students see nothing |
+| **Ready** | Everything is in place for the exam. Students still see nothing |
+| **Open** | Published: students can take the exam |
+| **Closed** | The module and its pages are deleted in Canvas; the quiz and every attempt are kept |
+
+*   **Point at a state to see what it takes to get there.** Under *Ready*, for example: the
+    questions, no errors, a sync and the SEB file, with a check mark on what is done.
+*   **The filled button is the next step.** The others can be used when you need them.
+*   **New exam** asks for the kind, name, date, times and writing time, what the students
+    write on, and which earlier sitting to copy settings or questions from. It writes the
+    folder; nothing goes to Canvas. Times are 24-hour: `9`, `900` and `09:00` are the same.
+*   **Sync sitting** syncs the sitting's files, and nothing else in the course. After the
+    first sync the SEB file is made for you, also when the questions are still to be written.
+    The card then shows which addresses SEB lets through, and the self-test of the filter.
+*   **Edit settings** is a form for what you decide about one exam: the hours and the writing
+    time, what the students write on, the credits, the room, the number of students, extended
+    writing time, the points to pass, the examiner, and the contact person with a phone number.
+    It also has the class, the number of pages and the points for grades 4 and 5, if one of the
+    papers has a place for them. When you save, the papers are made again. New hours are a change
+    in the quiz file, so sync the sitting after that. The day cannot be changed, since it is in
+    the names of the folder and its files: make a new exam that copies this one.
+*   **Defaults for new exams** is a form for
+    [what you choose once for the course](#what-you-choose-once-for-the-course).
+*   **To hand out** has the [guides, the cover sheet](#the-papers-to-hand-out) and the SEB
+    file. It says what is not filled in yet, and *Fill in* opens *Edit settings* there. *Cover
+    sheet in Word* is there when the course has
+    [your school's form](#a-cover-sheet-in-word-on-your-schools-own-form). *Show in folder* opens
+    the folder, to attach the files to a message or copy them. *Add download link* puts a link to
+    the SEB file on the front page, or on the page `link_page` names, and syncs that page; leave
+    it if you hand out the file in another way. *Copy link* copies a link for a page of your own.
+*   **Close sitting** first shows everything it will delete and keep.
+*   **Delete exam** is for an exam that is not to be kept, such as a dry run. It deletes the
+    module, its pages and its quiz in Canvas, moves the folder to the Recycle Bin, and first
+    shows everything that will go. An exam that students have submitted is not deleted: close
+    it instead.
+*   **Problems** stand on the card, with a link to the file to fix: what `cqs check` finds,
+    such as total points that do not match the questions, and what differs in Canvas. When a
+    step should wait, the panel says why, and asks if you want to go on anyway.
+*   **For the exam supervisor** holds the codes that are in the supervisor's guide: the access
+    code (if there is one), the control word and the quit password.
+
+In a [team course](#team-mode-several-teachers-one-course), a new, opened, closed or deleted
+sitting reaches the other teachers with your next sync. Commit and push in Source Control right
+after opening or deleting one: until then, a colleague who syncs the course unpublishes the one
+you opened, and makes the one you deleted again.
 
 ### Double-click (Windows)
 
@@ -1453,7 +1734,13 @@ cqs github --org jth-crunch   # put the course on GitHub as a private team cours
 cqs github invite USERNAME    # invite a teacher to the course's organisation
 cqs ics --publish             # schedule.yaml as a calendar Outlook can subscribe to
 cqs exam new Tentamen --date 2027-01-15   # an exam sitting under Safe Exam Browser
-cqs exam seb | open | close   # its .seb file, exam day, and afterwards
+cqs exam status               # where each sitting is, and the next step. Reads only
+cqs exam settings             # an exam's hours, room, points and so on; --room "E2 401" changes one
+cqs exam defaults             # what the course has for all its exams; --start 08:00 changes one
+cqs exam guides               # the papers to hand out: two guides and a cover sheet
+cqs exam seb | link           # its .seb file, and a link to it on the front page
+cqs exam open | close         # exam day, and afterwards
+cqs exam delete "Dry run 2027-01-08"      # one that is not to be kept, with its quiz
 ```
 
 `cqs` on its own prints the list and does nothing else. Anything that writes to Canvas

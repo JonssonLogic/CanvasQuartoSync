@@ -29,15 +29,20 @@ class TestLoading:
         """The defaults: no access code, and the download link on the front page."""
         s = _load(tmp_path)
         assert s.access_code is None and s.link_page is True and s.hosts == ()
+        assert (s.computers, s.contact, s.contact_phone, s.examiner, s.guide_templates) == ("both", None, None, None, None)
         assert s.errors == [] and s.unknown == []
 
     def test_every_setting(self, tmp_path):
         s = _load(tmp_path, '[exam]\nstart = "8:00"\nend = "12:00"\naccess_code = true\n'
                             'link_page = "Info/Exam.qmd"\nip_filter = ["193.10.1.0/24"]\n'
                             'calculator_type = "basic"\nfile_prefix = "GM"\n'
+                            'computers = "own"\ncontact = "Bo Ek"\ncontact_phone = "070"\nexaminer = "Anna Berg"\n'
+                            'guide_templates = "../Mallar"\n'
                             '[seb]\nlogin_hosts = ["adfs.ju.se ", "login.microsoftonline.com"]\n')
         assert (s.start, s.end, s.access_code, s.link_page) == ("8:00", "12:00", True, "Info/Exam.qmd")
         assert (s.ip_filter, s.calculator_type, s.file_prefix) == (["193.10.1.0/24"], "basic", "GM")
+        assert (s.computers, s.contact, s.contact_phone, s.guide_templates) == ("own", "Bo Ek", "070", "../Mallar")
+        assert s.examiner == "Anna Berg"
         assert s.hosts == ("adfs.ju.se", "login.microsoftonline.com")
         assert s.errors == [] and s.unknown == []
 
@@ -53,6 +58,8 @@ class TestLoading:
         ('end = 12:00:00', 'end: expected a time such as "12:00", got 12:00:00'),
         ('ip_filter = [1]', 'ip_filter: expected addresses'),
         ('file_prefix = true', 'got true'),
+        ('computers = "school"', 'computers: expected "own", "loan" or "both", got "school"'),
+        ('contact_phone = 46701234567', 'contact_phone: expected a phone number such as "070-174 06 05"'),
     ])
     def test_a_value_that_cannot_be_used_keeps_the_default(self, tmp_path, line, shown):
         s = _load(tmp_path, f"[exam]\n{line}\n")

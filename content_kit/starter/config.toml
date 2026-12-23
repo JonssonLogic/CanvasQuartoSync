@@ -44,6 +44,9 @@ language    = "english"              # or "swedish"
 css = "branding.css"
 # Optional: an institution theme stylesheet loaded on Canvas pages
 # canvas_css_url = "https://example.com/your-institution-theme.css"
+# Optional: your school's logo and a line under it, at the top of an exam's cover sheet
+# logo      = "files/logo.svg"
+# logo_text = "School of Engineering"
 
 # A sandbox next to the live course? Name both and pick one with course_id
 # (course_id = "live"), or with --course-id training for one run. Each course
@@ -63,9 +66,17 @@ css = "branding.css"
 # [exam]
 # access_code = true                 # give each new sitting a random access code, which the
 #                                    # supervisor gives out when the exam starts. Default: false
-# link_page = false                  # how students get the .seb file. Default: a box with the
-#                                    # link on the front page. "Info/Exam.qmd": on that page.
-#                                    # false: no box, you hand out the file yourself
+# computers = "loan"                 # what the students write on, for the guides to hand out:
+#                                    # "own", "loan" or "both" (the default)
+# contact = "Anna Berg"              # whom the supervisor calls. It is in their guide
+# contact_phone = "070-174 06 05"    # that person's phone number
+# examiner = "Anna Berg"             # on the cover sheet. An exam can have an examiner and a
+#                                    # contact of its own, in its _module.yml
+# guide_templates = "../Exam templates"  # the folder with your own texts for the guides and the
+#                                    # cover sheet, and your school's Word form for it. Several
+#                                    # courses can share it. Default: _exam_templates
+# link_page = "Info/Exam.qmd"        # the page where the link to the .seb file goes.
+#                                    # Default: the front page. false: never on a page
 # start = "08:00"                    # when the quiz opens and closes
 # end = "12:00"
 # ip_filter = ["193.10.1.0/24"]      # the exam room's networks
